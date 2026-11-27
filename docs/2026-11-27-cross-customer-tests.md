@@ -38,7 +38,7 @@ The suite shares the test database with the full suite: run one at a time. It ra
 
 ## 3. The coverage map
 
-Test classes (all in `src/test/java/com/demo/api/`):
+Test classes (all in `src/test/java/com/optimumscs/pos/`):
 
 | Code | Class |
 |---|---|

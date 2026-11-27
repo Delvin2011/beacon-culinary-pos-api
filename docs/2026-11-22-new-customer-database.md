@@ -40,7 +40,7 @@ the app instead of being marked as migrated.
 - An **empty** Azure SQL database for the customer, **with the collation `SQL_Latin1_General_CP1_CI_AS`** (below),
   and a login that can create tables in it.
 - An Azure SQL firewall rule for your workstation's address (remove it afterwards).
-- The app jar of the version being deployed (`target/beacon-culinary-api-<version>.jar`), Java 17, PowerShell.
+- The app jar of the version being deployed (`target/pos-api-<version>.jar`), Java 17, PowerShell.
 - The first admin's name and email, and the address staff will open the frontend at.
 - Run everything from **your own workstation**, not from the Azure container's console (its output is collected into
   the logs, and the first admin's link would end up there).
@@ -79,7 +79,7 @@ example to match an existing customer), pass `-Collation <name>` to the script (
 ```powershell
 $env:SPRING_DATASOURCE_URL = 'jdbc:sqlserver://<server>.database.windows.net:1433;databaseName=<db>;encrypt=true'
 $env:SPRING_DATASOURCE_USERNAME = '<operator login>'
-.\scripts\new-customer-database.ps1 -Jar .\beacon-culinary-api-<version>.jar `
+.\scripts\new-customer-database.ps1 -Jar .\pos-api-<version>.jar `
     -Name 'Thandi Mokoena' -Email 'thandi@customer.co.za' -BaseUrl 'https://pos.customer.co.za' -Starter
 ```
 
@@ -117,7 +117,7 @@ own (T0-6a runbook, section 3).
 The commands can also be run on their own:
 
 ```
-java -cp <jar> -Dloader.main=com.beaconculinary.api.ops.NewDatabaseCommand \
+java -cp <jar> -Dloader.main=com.optimumscs.pos.ops.NewDatabaseCommand \
      org.springframework.boot.loader.launch.PropertiesLauncher [--starter] [--collation NAME]
 ```
 

@@ -94,7 +94,7 @@ if (-not $SkipBuild) {
         & .\mvnw.cmd -q -DskipTests package
         if ($LASTEXITCODE -ne 0) { throw "mvnw package failed (exit code $LASTEXITCODE)." }
     } finally { Pop-Location }
-    Write-Ok 'target\beacon-culinary-api-1.0.0.jar'
+    Write-Ok 'target\pos-api-1.0.0.jar'
 } elseif (-not (Test-Path -LiteralPath $script:Jar)) {
     throw "-SkipBuild, but $script:Jar doesn't exist."
 }

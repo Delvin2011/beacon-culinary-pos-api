@@ -8,7 +8,7 @@ behind. **Single mode is unchanged**: Spring's own Flyway run at start-up (Beaco
 ## 1. The command
 
 ```
-java -cp app.jar -Dloader.main=com.beaconculinary.api.ops.MigrateCustomersCommand \
+java -cp app.jar -Dloader.main=com.optimumscs.pos.ops.MigrateCustomersCommand \
      org.springframework.boot.loader.launch.PropertiesLauncher [--customer SLUG] [--dry-run]
 ```
 

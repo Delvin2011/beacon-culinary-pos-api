@@ -158,8 +158,8 @@ trusted proxy. T1-0c must set the following:
 
 Each customer's public details come from that customer, and every link the backend builds is on that customer's own
 address. Nothing in the app names a customer: `NoBeaconInMainTest` fails on "beacon" anywhere in `src/main` except
-the package `com.beaconculinary` (and its `COM_BEACONCULINARY` form) and `BeaconCulinaryApiApplication`, whose rename
-is a separate change, and the applied migrations' demo data.
+the applied migrations' demo data. (The package, main class and logging names, which it used to allow, were renamed
+on 2026-11-27: `com.optimumscs.pos`, `PosApiApplication`, `COM_OPTIMUMSCS_POS`.)
 
 **`GET /api/public/branding`** (backend path `/public/branding`; `PublicBrandingController`), no sign-in:
 

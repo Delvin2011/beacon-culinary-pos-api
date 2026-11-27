@@ -95,7 +95,7 @@ The resolver logs and caches nothing; callers use a value at once and keep no re
 An operator's command, run from the backend jar like `NewDatabaseCommand` and `FirstAdminCommand`:
 
 ```powershell
-java -cp target\beacon-culinary-api-1.0.0.jar -Dloader.main=com.beaconculinary.api.ops.TenantRegisterCommand `
+java -cp target\pos-api-1.0.0.jar -Dloader.main=com.optimumscs.pos.ops.TenantRegisterCommand `
      org.springframework.boot.loader.launch.PropertiesLauncher <action> [options]
 ```
 

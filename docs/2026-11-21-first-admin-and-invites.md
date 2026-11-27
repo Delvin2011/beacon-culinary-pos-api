@@ -27,7 +27,7 @@ the first-admin command on its own (an existing database, or a rerun when the li
 - **The app runs with `SPRING_PROFILES_ACTIVE=prod`** (go-live checklist item 10). The startup log shows either
   `LOGIN_PROTECTION_ALERT type=DEMO_ACCOUNTS_ACTIVE count=N guard=on` or `Demo accounts: none active; demo guard
   on`. If it says `guard off`, stop: the prod profile isn't active.
-- You have the app jar of the deployed version (`target/beacon-culinary-api-<version>.jar` from the build), Java 17, and network access to the database (an Azure SQL firewall
+- You have the app jar of the deployed version (`target/pos-api-<version>.jar` from the build), Java 17, and network access to the database (an Azure SQL firewall
   rule for your workstation's address, removed afterwards).
 - **Run the command from your own workstation, not from the Azure container's console**: the console's output is
   collected into the logs, and the link would end up there.
@@ -51,8 +51,8 @@ the first-admin command on its own (an existing database, or a rerun when the li
 3. Run:
 
    ```
-   java -cp beacon-culinary-api-<version>.jar \
-        -Dloader.main=com.beaconculinary.api.ops.FirstAdminCommand \
+   java -cp pos-api-<version>.jar \
+        -Dloader.main=com.optimumscs.pos.ops.FirstAdminCommand \
         org.springframework.boot.loader.launch.PropertiesLauncher \
         --name "Thandi Mokoena" --email thandi@customer.co.za \
         --base-url https://pos.customer.co.za

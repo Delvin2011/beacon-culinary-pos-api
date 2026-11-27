@@ -85,7 +85,7 @@ here; see analysis A.1.
 
 ## 4. How a value is read
 
-Code: `src/main/java/com/beaconculinary/api/settings/`.
+Code: `src/main/java/com/optimumscs/pos/settings/`.
 
 | Class | Role |
 |---|---|

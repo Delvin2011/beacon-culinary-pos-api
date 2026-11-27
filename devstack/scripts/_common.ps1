@@ -13,7 +13,7 @@ $script:RepoRoot = Split-Path -Parent $script:DevstackRoot
 $script:StackEnvFile = Join-Path $script:DevstackRoot 'stack.env'
 $script:StateDir = Join-Path $script:DevstackRoot '.state'
 $script:ComposeFile = Join-Path $script:DevstackRoot 'compose.yaml'
-$script:Jar = Join-Path $script:RepoRoot 'target\beacon-culinary-api-1.0.0.jar'
+$script:Jar = Join-Path $script:RepoRoot 'target\pos-api-1.0.0.jar'
 
 # Pinned images (also in compose.yaml for sql). T1-4: the Java image is the backend Dockerfile's base; the customer
 # migration command runs in it, on the stack network.
@@ -248,7 +248,7 @@ function Initialize-SmokeAccount($Config, [string] $Name) {
     $token = $null
     try {
         $ErrorActionPreference = 'Continue'
-        $javaArgs = @('-cp', $script:Jar, '-Dloader.main=com.beaconculinary.api.ops.FirstAdminCommand',
+        $javaArgs = @('-cp', $script:Jar, '-Dloader.main=com.optimumscs.pos.ops.FirstAdminCommand',
                       'org.springframework.boot.loader.launch.PropertiesLauncher', '--name', 'Smoke check', '--email', $email, '--base-url', $base)
         # Captured, never shown: it holds the invite link.
         $output = (& java @javaArgs 2>&1 | ForEach-Object { "$_" }) -join "`n"
@@ -647,7 +647,7 @@ function Invoke-TenantCommand($Config, [string[]] $Arguments) {
     $env:APP_TENANCY_PLATFORM_PASSWORD = $Config.PlatformPassword
     try {
         $ErrorActionPreference = 'Continue'
-        $javaArgs = @('-cp', $script:Jar, '-Dloader.main=com.beaconculinary.api.ops.TenantRegisterCommand',
+        $javaArgs = @('-cp', $script:Jar, '-Dloader.main=com.optimumscs.pos.ops.TenantRegisterCommand',
                       'org.springframework.boot.loader.launch.PropertiesLauncher') + $Arguments
         & java @javaArgs 2>&1 | ForEach-Object { Write-Host "       $_" }
         return $LASTEXITCODE
@@ -722,7 +722,7 @@ function Invoke-MigrateCustomers($Config, [string[]] $Arguments = @()) {
     }
     try {
         $dockerArgs = @('run', '--rm') + $passed + $target.DockerArgs + @('-v', "$($script:Jar):/app.jar:ro", $script:JavaImage,
-            'java', '-Duser.name=devstack', '-cp', '/app.jar', '-Dloader.main=com.beaconculinary.api.ops.MigrateCustomersCommand',
+            'java', '-Duser.name=devstack', '-cp', '/app.jar', '-Dloader.main=com.optimumscs.pos.ops.MigrateCustomersCommand',
             'org.springframework.boot.loader.launch.PropertiesLauncher') + $Arguments
         $output = Invoke-Docker $dockerArgs
         $code = $LASTEXITCODE

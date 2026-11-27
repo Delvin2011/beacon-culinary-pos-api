@@ -26,7 +26,7 @@
 .EXAMPLE
     $env:SPRING_DATASOURCE_URL = 'jdbc:sqlserver://customer.database.windows.net:1433;databaseName=pos;encrypt=true'
     $env:SPRING_DATASOURCE_USERNAME = 'operator'
-    .\scripts\new-customer-database.ps1 -Jar .\target\beacon-culinary-api-1.0.0.jar `
+    .\scripts\new-customer-database.ps1 -Jar .\target\pos-api-1.0.0.jar `
         -Name 'Thandi Mokoena' -Email 'thandi@customer.co.za' -BaseUrl 'https://pos.customer.co.za' -Starter
 #>
 [CmdletBinding()]
@@ -43,7 +43,7 @@ param(
 $ErrorActionPreference = 'Stop'
 
 function Invoke-OpsCommand([string] $MainClass, [string[]] $CommandArgs) {
-    $javaArgs = @('-cp', $Jar, "-Dloader.main=com.beaconculinary.api.ops.$MainClass",
+    $javaArgs = @('-cp', $Jar, "-Dloader.main=com.optimumscs.pos.ops.$MainClass",
                   'org.springframework.boot.loader.launch.PropertiesLauncher') + $CommandArgs
     # Straight to the console: a function's uncaptured output would otherwise become part of its return value.
     & java @javaArgs | Out-Host

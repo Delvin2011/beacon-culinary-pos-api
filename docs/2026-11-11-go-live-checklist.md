@@ -2,7 +2,7 @@
 
 Status at branch `feature/ws1-1-login-protection`, based on `main` at `f9cc9f2`. The system runs only in Azure dev today; there is no production database yet. Each item below must be closed or explicitly accepted before production. Credential values are never written here.
 
-Paths are relative to the repository root. Java paths are under `src/main/java/com/beaconculinary/api/`; migrations under `src/main/resources/db/migration/`.
+Paths are relative to the repository root. Java paths are under `src/main/java/com/optimumscs/pos/`; migrations under `src/main/resources/db/migration/`.
 
 ## Summary
 
