@@ -119,16 +119,16 @@ trusted proxy. T1-0c must set the following:
 - **Caddy:** its single-mode 503 guard matches nothing in multi mode.
 - **Invite links:** T1-7: on the customer's primary host, `https://<name>.pos.localhost/invite#t=...` (section 11).
   With an HTTPS port other than 443 the link has no port; open it with the port added.
-- **Smoke accounts:** each customer other than beaconculinary has `smoke@<name>.test` with `SMOKE_PASSWORD`.
+- **Smoke accounts:** each customer other than demo has `smoke@<name>.test` with `SMOKE_PASSWORD`.
   - It's made when its database is: by `up.ps1` and `new-customer.ps1`, and again after `reset.ps1`.
   - `FirstAdminCommand`'s link is captured and never shown, and the invite is accepted through the gateway. An ADMIN
     also needs a PIN, so it gets a random one that is never stored.
   - It's made only for `*.pos.localhost` addresses.
-- **`smoke.ps1`** checks beaconculinary and testcustomer in one run:
+- **`smoke.ps1`** checks demo and testcustomer in one run:
   - at each: health, branding with its own name (T1-7), sign-in, refresh, request id, log line host, a sale and the
     kitchen stream;
   - while each customer's order is placed, the other customer's kitchen stream receives nothing;
-  - T1-10: beaconculinary's refresh cookie is refused at testcustomer (401 `TENANT_MISMATCH`), and its order asked
+  - T1-10: demo's refresh cookie is refused at testcustomer (401 `TENANT_MISMATCH`), and its order asked
     for by id at testcustomer is never its own (docs/2026-11-27-cross-customer-tests.md);
   - `nobody.pos.localhost` (a forged Host through Caddy) answers 404 with an empty body on `/api/health` and
     `/api/public/board/today`.

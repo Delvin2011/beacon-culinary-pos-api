@@ -38,7 +38,7 @@ The suite shares the test database with the full suite: run one at a time. It ra
 
 ## 3. The coverage map
 
-Test classes (all in `src/test/java/com/beaconculinary/api/`):
+Test classes (all in `src/test/java/com/demo/api/`):
 
 | Code | Class |
 |---|---|
@@ -102,7 +102,7 @@ End to end (E2E), each run as alpha while bravo works at the same time in its ow
 
 ## 4. Through the proxy (smoke.ps1)
 
-At beaconculinary and testcustomer through Caddy: each customer's own name from `/api/public/branding`; one
+At demo and testcustomer through Caddy: each customer's own name from `/api/public/branding`; one
 customer's access token (`TENANT_MISMATCH`) and, from T1-10, its refresh cookie refused at the other; a sale's kitchen
 event never reaching the other customer's stream; from T1-10, the first customer's order asked for by id at the
 second never being its own; an unknown address answering an empty 404.

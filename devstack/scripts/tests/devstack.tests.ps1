@@ -44,7 +44,7 @@ try {
     . (Join-Path $work 'scripts\_common.ps1')
     $ErrorActionPreference = 'Stop'
 
-    foreach ($good in 'beaconculinary', 'testcustomer', 'abc', 'a1b2c3', ('a' * 30)) {
+    foreach ($good in 'demo', 'testcustomer', 'abc', 'a1b2c3', ('a' * 30)) {
         $ok = $true; try { Assert-CustomerName $good } catch { $ok = $false }
         Assert-Case "name accepted: $good" $ok 'refused'
     }
@@ -54,9 +54,9 @@ try {
     }
 
     $config = Get-StackConfig
-    Assert-Case 'defaults' ($config.ActiveCustomer -eq 'beaconculinary' -and $config.SqlMode -eq 'container' -and
+    Assert-Case 'defaults' ($config.ActiveCustomer -eq 'demo' -and $config.SqlMode -eq 'container' -and
         $config.SqlUser -eq 'sa' -and $config.SqlHostPort -eq 14333 -and $config.HttpsPort -eq 443 -and
-        $config.PortSuffix -eq '' -and $config.FrontendMode -eq 'container' -and $config.StackName -eq 'beacon-devstack') 'unexpected defaults'
+        $config.PortSuffix -eq '' -and $config.FrontendMode -eq 'container' -and $config.StackName -eq 'pos-devstack') 'unexpected defaults'
     Assert-Case 'quotes removed, value kept' ($config.SqlPassword -eq 'Test-only-1') 'quoted value not read'
     Assert-Case 'frontend repository defaults to the sibling folder' ($config.FrontendRepo -eq
         (Join-Path (Split-Path -Parent (Split-Path -Parent $work)) 'beacon-culinary-pos-front-end')) $config.FrontendRepo
@@ -91,7 +91,7 @@ try {
 
     Add-ManagedCustomer 'secondcafe'
     $managed = Get-ManagedCustomers
-    Assert-Case 'new customers are remembered' (($managed -join ',') -eq 'beaconculinary,testcustomer,secondcafe') ($managed -join ',')
+    Assert-Case 'new customers are remembered' (($managed -join ',') -eq 'demo,testcustomer,secondcafe') ($managed -join ',')
 
     # --- a real native docker that writes to standard error (what Windows PowerShell 5.1 turns into errors) ---
     $fakeBin = Join-Path $work 'fakebin'
@@ -114,20 +114,20 @@ try {
 
     # --- T1-1: the customers' login secrets and the platform settings ---
     $made = 'Made-Up-Pw1!'
-    Write-StackEnv ($validEnv + @('SECRET_BEACONCULINARY_DB_LOGIN=pos_beaconculinary', "SECRET_BEACONCULINARY_DB_PASSWORD=$made",
-        'SECRET_BEACONCULINARY_DB_MIGRATION_LOGIN=pos_beaconculinary_migrate', 'SECRET_BEACONCULINARY_DB_MIGRATION_PASSWORD=Made-Up-Pw6!',
+    Write-StackEnv ($validEnv + @('SECRET_DEMO_DB_LOGIN=pos_demo', "SECRET_DEMO_DB_PASSWORD=$made",
+        'SECRET_DEMO_DB_MIGRATION_LOGIN=pos_demo_migrate', 'SECRET_DEMO_DB_MIGRATION_PASSWORD=Made-Up-Pw6!',
         'SECRET_TESTCUSTOMER_DB_LOGIN=sa', 'SECRET_TESTCUSTOMER_DB_PASSWORD=weak',
         'SECRET_THIRDCAFE_DB_LOGIN=pos_thirdcafe', 'SECRET_THIRDCAFE_DB_PASSWORD=Made-Up-Pw7!',
         'SECRET_FOURTHCAFE_DB_LOGIN=pos_fourthcafe', 'SECRET_FOURTHCAFE_DB_PASSWORD=Made-Up-Pw8!',
         'SECRET_FOURTHCAFE_DB_MIGRATION_LOGIN=pos_fourthcafe', 'SECRET_FOURTHCAFE_DB_MIGRATION_PASSWORD=Made-Up-Pw9!'))
     $config = Get-StackConfig
-    $secrets = Get-CustomerSecretValues $config 'beaconculinary'
-    Assert-Case 'a customer''s login and password come from SECRET_<NAME>_DB_*' ($secrets.Login -eq 'pos_beaconculinary' -and
-        $secrets.Password -eq $made -and $secrets.LoginSecret -eq 'beaconculinary-db-login' -and
-        $secrets.PasswordSecret -eq 'beaconculinary-db-password') 'wrong values'
-    Assert-Case 'T1-4: its migration login comes from SECRET_<NAME>_DB_MIGRATION_*' ($secrets.MigrationLogin -eq 'pos_beaconculinary_migrate' -and
-        $secrets.MigrationPassword -eq 'Made-Up-Pw6!' -and $secrets.MigrationLoginSecret -eq 'beaconculinary-db-migration-login' -and
-        $secrets.MigrationPasswordSecret -eq 'beaconculinary-db-migration-password') 'wrong values'
+    $secrets = Get-CustomerSecretValues $config 'demo'
+    Assert-Case 'a customer''s login and password come from SECRET_<NAME>_DB_*' ($secrets.Login -eq 'pos_demo' -and
+        $secrets.Password -eq $made -and $secrets.LoginSecret -eq 'demo-db-login' -and
+        $secrets.PasswordSecret -eq 'demo-db-password') 'wrong values'
+    Assert-Case 'T1-4: its migration login comes from SECRET_<NAME>_DB_MIGRATION_*' ($secrets.MigrationLogin -eq 'pos_demo_migrate' -and
+        $secrets.MigrationPassword -eq 'Made-Up-Pw6!' -and $secrets.MigrationLoginSecret -eq 'demo-db-migration-login' -and
+        $secrets.MigrationPasswordSecret -eq 'demo-db-migration-password') 'wrong values'
     $message = ''; try { $null = Get-CustomerSecretValues $config 'thirdcafe' } catch { $message = $_.Exception.Message }
     Assert-Case 'T1-4: a missing migration login names the setting' ($message -like '*SECRET_THIRDCAFE_DB_MIGRATION_LOGIN is not set*') $message
     $message = ''; try { $null = Get-CustomerSecretValues $config 'fourthcafe' } catch { $message = $_.Exception.Message }
@@ -156,29 +156,42 @@ try {
 
     # The login's password goes to sqlcmd as an environment variable named on the docker command line, never as a value.
     $global:DevstackDockerCalls.Clear()
-    Set-DatabaseLogin $config 'pos_beaconculinary' $made 'beaconculinary'
+    Set-DatabaseLogin $config 'pos_demo' $made 'demo'
     $calls = $global:DevstackDockerCalls -join "`n"
     Assert-Case 'a login''s password never appears on a docker command line' (-not $calls.Contains($made) -and
         $calls.Contains('-e DEVSTACK_LOGIN_PASSWORD') -and $calls.Contains('$(DEVSTACK_LOGIN_PASSWORD)')) 'the password or the variable is wrong'
     Assert-Case 'the login''s password is not left in the environment' ($null -eq [Environment]::GetEnvironmentVariable('DEVSTACK_LOGIN_PASSWORD')) 'still set'
-    Assert-Case 'T1-4: an owner login is made db_owner' ($calls.Contains('ALTER ROLE db_owner ADD MEMBER [pos_beaconculinary]')) 'not db_owner'
+    Assert-Case 'T1-4: an owner login is made db_owner' ($calls.Contains('ALTER ROLE db_owner ADD MEMBER [pos_demo]')) 'not db_owner'
     $global:DevstackDockerCalls.Clear()
-    Set-DatabaseLogin $config 'pos_beaconculinary' $made 'beaconculinary' 'app'
+    Set-DatabaseLogin $config 'pos_demo' $made 'demo' 'app'
     $calls = $global:DevstackDockerCalls -join "`n"
     Assert-Case 'T1-4: the app login reads, writes and executes, and is taken out of db_owner' (
-        $calls.Contains('ALTER ROLE db_owner DROP MEMBER [pos_beaconculinary]') -and $calls.Contains('ALTER ROLE db_datareader ADD MEMBER') -and
-        $calls.Contains('ALTER ROLE db_datawriter ADD MEMBER') -and $calls.Contains('GRANT EXECUTE TO [pos_beaconculinary]') -and
+        $calls.Contains('ALTER ROLE db_owner DROP MEMBER [pos_demo]') -and $calls.Contains('ALTER ROLE db_datareader ADD MEMBER') -and
+        $calls.Contains('ALTER ROLE db_datawriter ADD MEMBER') -and $calls.Contains('GRANT EXECUTE TO [pos_demo]') -and
         -not $calls.Contains('db_owner ADD MEMBER') -and -not $calls.Contains($made)) 'wrong rights'
 
     # T1-4: the migration command runs in a Java container on the stack network; passwords only as -e NAME.
-    Write-StackEnv ($validEnv + @('PLATFORM_DB_PASSWORD=Made-Up-Pw2!', 'SECRET_BEACONCULINARY_DB_LOGIN=pos_beaconculinary',
-        'SECRET_BEACONCULINARY_DB_PASSWORD=Made-Up-Pw3!', 'SECRET_BEACONCULINARY_DB_MIGRATION_LOGIN=pos_beaconculinary_migrate',
-        'SECRET_BEACONCULINARY_DB_MIGRATION_PASSWORD=Made-Up-Pw6!', 'SECRET_TESTCUSTOMER_DB_LOGIN=pos_testcustomer',
+    Write-StackEnv ($validEnv + @('PLATFORM_DB_PASSWORD=Made-Up-Pw2!', 'SECRET_DEMO_DB_LOGIN=pos_demo',
+        'SECRET_DEMO_DB_PASSWORD=Made-Up-Pw3!', 'SECRET_DEMO_DB_MIGRATION_LOGIN=pos_demo_migrate',
+        'SECRET_DEMO_DB_MIGRATION_PASSWORD=Made-Up-Pw6!', 'SECRET_TESTCUSTOMER_DB_LOGIN=pos_testcustomer',
         'SECRET_TESTCUSTOMER_DB_PASSWORD=Made-Up-Pw4!', 'SECRET_TESTCUSTOMER_DB_MIGRATION_LOGIN=pos_testcustomer_migrate',
         'SECRET_TESTCUSTOMER_DB_MIGRATION_PASSWORD=Made-Up-Pw10!', 'SECRET_SECONDCAFE_DB_LOGIN=pos_secondcafe',
         'SECRET_SECONDCAFE_DB_PASSWORD=Made-Up-Pw5!', 'SECRET_SECONDCAFE_DB_MIGRATION_LOGIN=pos_secondcafe_migrate',
         'SECRET_SECONDCAFE_DB_MIGRATION_PASSWORD=Made-Up-Pw11!'))
     $config = Get-StackConfig
+
+    # A full reset's retired databases: none when it isn't there; otherwise its own logins, never a current customer's.
+    function global:docker { $global:DevstackDockerCalls.Add(($args -join ' ')); $global:LASTEXITCODE = 0
+        if (($args -join ' ') -like '*sys.databases*') { '0' } }
+    Assert-Case 'reset: no retired database, nothing to drop' (@(Get-RetiredStackDatabases $config).Count -eq 0) 'found one'
+    function global:docker { $global:DevstackDockerCalls.Add(($args -join ' ')); $global:LASTEXITCODE = 0
+        $line = $args -join ' '
+        if ($line -like '*sys.databases*') { '1' } elseif ($line -like '*sys.database_principals*') { 'pos_old'; 'pos_demo'; 'pos_old_migrate' } }
+    $found = @(Get-RetiredStackDatabases $config)
+    Assert-Case 'reset: the retired beaconculinary, with only its own logins (not demo''s)' ($found.Count -eq 1 -and
+        $found[0].Name -eq 'beaconculinary' -and ($found[0].Logins -join ',') -eq 'pos_old,pos_old_migrate') "$($found.Logins -join ',')"
+    function global:docker { $global:DevstackDockerCalls.Add(($args -join ' ')); $global:LASTEXITCODE = 0 }
+
     $savedJar = $script:Jar
     $script:Jar = Join-Path $work "stand-in.jar"
     Set-Content -LiteralPath $script:Jar -Value "stand-in"

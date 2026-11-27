@@ -3,14 +3,14 @@
     T1-L0: the end-to-end check through the gateway, as a browser would call it.
 
 .DESCRIPTION
-    T1-3: in multi mode (the stack's default) it checks beaconculinary and testcustomer in one run, each at its own
+    T1-3: in multi mode (the stack's default) it checks demo and testcustomer in one run, each at its own
     https://<customer>.pos.localhost; in single mode the active customer only.
     At each customer:
       1. /api/health is UP through the proxy, with an X-Request-Id header. T1-7: /api/public/branding answers 200
          without sign-in, logoUrl null, Cache-Control public, max-age=300, and in multi mode the customer's own name
-         (its name in the platform database: Beacon Culinary, Test Customer).
+         (its name in the platform database: Demo Canteen, Test Customer).
          T1-10: /api/pos/till-status reports offlineEnabled true (the stack turns offline selling on).
-      2. Password sign-in (beaconculinary: SMOKE_EMAIL; the others: their smoke account smoke@<name>.test, made by up.ps1;
+      2. Password sign-in (demo: SMOKE_EMAIL; the others: their smoke account smoke@<name>.test, made by up.ps1;
          SMOKE_PASSWORD) sets the refresh cookie Secure, HttpOnly, SameSite=Lax (T1-5), Path=/api/auth/refresh, and
          /api/auth/refresh with that cookie works.
       3. Our own X-Request-Id comes back, and the backend's log line for it shows host=<customer>.pos.localhost.
@@ -202,7 +202,7 @@ try {
         # The browser's Origin header, as the sign-in page sends it (the backend's CORS check sees it).
         $login = Invoke-Api 'POST' '/api/auth/login' @{ email = $email; password = $config.SmokePassword } $null @{ 'X-Request-Id' = $requestId; 'Origin' = $script:base }
         if ($login.Status -ne 200 -or -not $login.Json -or -not $login.Json.token) {
-            Add-Result "${label}sign-in" $false "$(Describe $login) as $email (beaconculinary: SMOKE_EMAIL/SMOKE_PASSWORD; others: up.ps1 makes smoke@<name>.test)"
+            Add-Result "${label}sign-in" $false "$(Describe $login) as $email (demo: SMOKE_EMAIL/SMOKE_PASSWORD; others: up.ps1 makes smoke@<name>.test)"
             throw 'Stopping: sign-in failed.'
         }
         $tokens[$name] = $login.Json.token

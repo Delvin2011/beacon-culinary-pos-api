@@ -6,7 +6,7 @@
 #
 # Run it through devstack/scripts/up.ps1, which reads devstack/stack.env (git-ignored) and works out the values
 # below that have no default. Values come from stack.env or the environment, never from this file.
-name: ${STACK_NAME:-beacon-devstack}
+name: ${STACK_NAME:-pos-devstack}
 
 networks:
   stack:
@@ -49,7 +49,7 @@ services:
     build:
       context: ..
       dockerfile: Dockerfile
-    image: beacon-devstack/backend:local
+    image: pos-devstack/backend:local
     depends_on:
       sql:
         condition: service_healthy
@@ -60,7 +60,7 @@ services:
       SPRING_DATASOURCE_USERNAME: ${SQL_USER:-sa}
       SPRING_DATASOURCE_PASSWORD: ${SQL_PASSWORD:?set SQL_PASSWORD in devstack/stack.env}
       JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET in devstack/stack.env}
-      # Both kinds of customer database validate with the baseline location: full history (beaconculinary)
+      # Both kinds of customer database validate with the baseline location: full history (demo)
       # ignores it, a T0-7 database (testcustomer) needs it. Every database exists before the backend starts.
       APP_FLYWAY_INCLUDEBASELINE: "true"
       # Caddy removes /api, as Front Door will: the refresh cookie's path must still be /api/auth/refresh.
@@ -87,8 +87,8 @@ services:
       APP_TENANCY_PLATFORMHOSTS: localhost,127.0.0.1,backend
       # The customers' database secrets, by the names the platform database stores (SECRET_<NAME>; SecretResolver,
       # used from T1-2). In Azure these are Key Vault references (T1-0b).
-      SECRET_BEACONCULINARY_DB_LOGIN: ${SECRET_BEACONCULINARY_DB_LOGIN:-}
-      SECRET_BEACONCULINARY_DB_PASSWORD: ${SECRET_BEACONCULINARY_DB_PASSWORD:-}
+      SECRET_DEMO_DB_LOGIN: ${SECRET_DEMO_DB_LOGIN:-}
+      SECRET_DEMO_DB_PASSWORD: ${SECRET_DEMO_DB_PASSWORD:-}
       SECRET_TESTCUSTOMER_DB_LOGIN: ${SECRET_TESTCUSTOMER_DB_LOGIN:-}
       SECRET_TESTCUSTOMER_DB_PASSWORD: ${SECRET_TESTCUSTOMER_DB_PASSWORD:-}
     extra_hosts:
@@ -107,7 +107,7 @@ services:
       # T1-10: the build id (up.ps1 works it out from FRONTEND_REPO's git; empty: the image makes a "nogit" one).
       args:
         POS_APP_BUILD_ID: ${POS_APP_BUILD_ID:-}
-    image: beacon-devstack/frontend
+    image: pos-devstack/frontend
     environment:
       PORT: "3000"
       HOSTNAME: 0.0.0.0

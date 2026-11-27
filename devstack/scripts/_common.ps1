@@ -22,8 +22,11 @@ $script:JavaImage = 'eclipse-temurin:17-jre-jammy'
 $script:Collation = 'SQL_Latin1_General_CP1_CI_AS'
 
 # The two databases every stack has; new-customer.ps1 adds more (recorded in .state/customers.txt).
-$script:FullHistoryCustomer = 'beaconculinary'
+$script:FullHistoryCustomer = 'demo'
 $script:CleanCustomer = 'testcustomer'
+# Customers the stack no longer has, under their old names: a full reset.ps1 drops what is left of them. The demo
+# customer was "beaconculinary" until 2026-11-27; that name is kept free for the real customer (vendor portal, T3).
+$script:RetiredCustomers = @('beaconculinary')
 $script:CustomerNamePattern = '^[a-z][a-z0-9]{2,29}$'
 $script:ReservedNames = @('master', 'model', 'msdb', 'tempdb', 'sql', 'backend', 'frontend', 'caddy', 'api', 'www')
 # T1-1: the platform database's own login (its password is PLATFORM_DB_PASSWORD).
@@ -73,7 +76,7 @@ function Get-Setting([hashtable] $Values, [string] $Key, [string] $Default) {
 function Get-StackConfig([string] $Customer, [string] $FrontendMode) {
     $values = Read-StackEnv
     $config = [ordered]@{
-        StackName          = Get-Setting $values 'STACK_NAME' 'beacon-devstack'
+        StackName          = Get-Setting $values 'STACK_NAME' 'pos-devstack'
         ActiveCustomer     = Get-Setting $values 'ACTIVE_CUSTOMER' $script:FullHistoryCustomer
         SqlMode            = Get-Setting $values 'SQL_MODE' 'container'
         SqlUser            = Get-Setting $values 'SQL_USER' 'sa'
@@ -193,7 +196,7 @@ function Get-ServedCustomers($Config) {
     return @($Config.ActiveCustomer)
 }
 
-<# T1-3: the account smoke.ps1 signs in with at a customer: SMOKE_EMAIL at beaconculinary, smoke@<name>.test elsewhere. #>
+<# T1-3: the account smoke.ps1 signs in with at a customer: SMOKE_EMAIL at demo, smoke@<name>.test elsewhere. #>
 function Get-SmokeEmail($Config, [string] $Name) {
     if ($Name -eq $script:FullHistoryCustomer) { return $Config.SmokeEmail }
     return "smoke@$Name.test"
@@ -220,7 +223,7 @@ function Invoke-StackApi([string] $Method, [string] $Url, $Body) {
 }
 
 <#
-    T1-3: the smoke account at a customer other than beaconculinary (which uses the demo SMOKE_EMAIL): an admin
+    T1-3: the smoke account at a customer other than demo (which uses the demo account SMOKE_EMAIL): an admin
     smoke@<name>.test whose password is SMOKE_PASSWORD. Made when its database is (up.ps1, new-customer.ps1, and again
     after reset.ps1): FirstAdminCommand's invite link is captured, never shown, and accepted through the gateway with
     SMOKE_PASSWORD. Nothing to do when the account already signs in. Only for https://<name>.pos.localhost addresses.
@@ -398,6 +401,33 @@ function Remove-StackDatabase($Config, [string] $Name) {
         "ALTER DATABASE [$Name] SET SINGLE_USER WITH ROLLBACK IMMEDIATE; DROP DATABASE [$Name]; END")
 }
 
+<#
+    The retired customers' databases still on the stack's server ($RetiredCustomers), each with the SQL logins that only
+    it uses: never sa, the platform's login, or a current customer's login from stack.env. Reads only.
+#>
+function Get-RetiredStackDatabases($Config) {
+    $keep = @('sa', $script:PlatformLogin)
+    foreach ($name in Get-ManagedCustomers) {
+        $secrets = Get-CustomerSecretValues $Config $name
+        $keep += $secrets.Login, $secrets.MigrationLogin
+    }
+    foreach ($name in $script:RetiredCustomers) {
+        if (-not (Test-StackDatabase $Config $name)) { continue }
+        $logins = @(Invoke-StackSql $Config ("SELECT sp.name FROM sys.database_principals dp JOIN sys.server_principals sp " +
+                "ON sp.sid = dp.sid WHERE dp.type = 'S' AND sp.type = 'S' AND dp.principal_id > 4") $name |
+            ForEach-Object { $_.Trim() } | Where-Object { $_ -cmatch '^[a-z][a-z0-9_]{2,63}$' -and $keep -notcontains $_ })
+        [pscustomobject]@{ Name = $name; Logins = $logins }
+    }
+}
+
+<# Drops a retired database found by Get-RetiredStackDatabases, then its logins. #>
+function Remove-RetiredStackDatabase($Config, $Retired) {
+    Remove-StackDatabase $Config $Retired.Name
+    foreach ($login in $Retired.Logins) {
+        $null = Invoke-StackSql $Config "IF SUSER_ID(N'$login') IS NOT NULL DROP LOGIN [$login]"
+    }
+}
+
 <# The JDBC address of a database for Java on this machine (NewDatabaseCommand, FirstAdminCommand). #>
 function Get-HostJdbcUrl($Config, [string] $Name) {
     $port = $Config.SqlHostPort
@@ -455,7 +485,7 @@ function Add-ManagedCustomer([string] $Name) {
 }
 
 <#
-    Creates a managed customer's database the way it starts. beaconculinary: empty here; once it is registered (full
+    Creates a managed customer's database the way it starts. demo: empty here; once it is registered (full
     history), the customer migration command gives it every migration from V1 with the demo data (T1-4). The rest: the
     T0-7 way.
 #>
@@ -641,7 +671,7 @@ function Initialize-PlatformDatabase($Config) {
 
 <# A stack customer's name in the platform database (tenants.display_name); T1-7: smoke.ps1 expects it from /api/public/branding. #>
 function Get-StackDisplayName([string] $Name) {
-    switch ($Name) { 'beaconculinary' { return 'Beacon Culinary' } 'testcustomer' { return 'Test Customer' } default { return $Name } }
+    switch ($Name) { 'demo' { return 'Demo Canteen' } 'testcustomer' { return 'Test Customer' } default { return $Name } }
 }
 
 <#

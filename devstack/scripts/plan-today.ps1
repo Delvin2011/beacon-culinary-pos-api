@@ -4,7 +4,7 @@
     hand (docs/2026-11-23-local-stack.md, "Selling by hand").
 
 .DESCRIPTION
-    Through the API, as an admin, the way the kitchen would: SMOKE_EMAIL at beaconculinary; at the other customers
+    Through the API, as an admin, the way the kitchen would: SMOKE_EMAIL at demo; at the other customers
     their smoke account (smoke@<name>.test, made by up.ps1); SMOKE_PASSWORD either way.
       1. Today's demo plan, as the demo data seeds it on the day the migrations run:
            Breakfast  Rice & Beef, Chicken & Potatoes

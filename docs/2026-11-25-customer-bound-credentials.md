@@ -43,7 +43,7 @@ anyway. Tokens from the single-mode deployment never reach it.
 | `refreshToken` | none (host-only) | **Lax** (was None) | The app and the API share one address (T1-0d): the browser sends it on its own sign-in, refresh and sign-out, never from another site |
 | `deviceToken` | none (host-only) | unchanged | Already host-only; left as it was |
 
-**Host-only:** a cookie set at `beaconculinary.pos.localhost` is never sent to `testcustomer.pos.localhost`.
+**Host-only:** a cookie set at `demo.pos.localhost` is never sent to `testcustomer.pos.localhost`.
 
 **Stage A: `SameSite=Lax` needs the frontend and the API on the same site.** With a frontend on another site (as
 before Front Door), refresh would stop working. This backend must reach production only together with Front Door (T1-0c).
@@ -77,4 +77,4 @@ access token has no `tid`, so its calls answer 401 `TENANT_MISMATCH`.
 | `MultiCustomerIsolationIntegrationTests` (T1-2) | A manager authorisation token from alpha is refused at bravo |
 | `RefreshCookiesTest`, `AuthLogoutIntegrationTests`, `DeviceCookiesTest` | `SameSite=Lax`, no Domain on either cookie |
 | The full suite (single mode) | Tokens without a customer work as before |
-| `smoke.ps1` (multi) | `SameSite=Lax` and refresh through Caddy at both customers; beaconculinary's token at testcustomer gets 401 `TENANT_MISMATCH` |
+| `smoke.ps1` (multi) | `SameSite=Lax` and refresh through Caddy at both customers; demo's token at testcustomer gets 401 `TENANT_MISMATCH` |

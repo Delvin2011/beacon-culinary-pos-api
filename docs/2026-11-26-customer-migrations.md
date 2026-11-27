@@ -164,11 +164,11 @@ refuses it until `MigrateCustomersCommand --customer <slug>` has run.
 would in Azure. The database addresses in the platform database are the stack's own (`sql`). The platform password and
 the migration logins reach it as `-e NAME`, never as values on a command line.
 
-**An empty beaconculinary** is created empty and filled by the command: every migration from V1, with the demo data.
+**An empty demo** is created empty and filled by the command: every migration from V1, with the demo data.
 The stack's own Flyway container is gone.
 
 **Settings** in `devstack/stack.env`: for each customer, `SECRET_<NAME>_DB_MIGRATION_LOGIN` (e.g.
-`pos_beaconculinary_migrate`, not the app login, not `sa`) and `SECRET_<NAME>_DB_MIGRATION_PASSWORD`.
+`pos_demo_migrate`, not the app login, not `sa`) and `SECRET_<NAME>_DB_MIGRATION_PASSWORD`.
 
 **Proving a failure on the stack** is a manual step; nothing for it ships. Run the command once with a wrong
 migration password for one customer, held in the PowerShell session's memory only:
@@ -179,7 +179,7 @@ $config = Get-StackConfig
 $wrong = $config.Values.Clone(); $wrong['SECRET_TESTCUSTOMER_DB_MIGRATION_PASSWORD'] = 'Wr0ng-Pw-Check!'
 $bad = $config.PSObject.Copy(); $bad.Values = $wrong
 Invoke-MigrateCustomers $bad @('--customer', 'testcustomer')    # FAILED, exit 4, ACTIVE -> MIGRATION_FAILED
-# within 30 s: https://testcustomer.pos.localhost/api/... answers 503; beaconculinary is unaffected; status.ps1 reports it
+# within 30 s: https://testcustomer.pos.localhost/api/... answers 503; demo is unaffected; status.ps1 reports it
 Invoke-MigrateCustomers $config @('--customer', 'testcustomer') # UNCHANGED, MIGRATION_FAILED -> ACTIVE; 200 again
 ```
 

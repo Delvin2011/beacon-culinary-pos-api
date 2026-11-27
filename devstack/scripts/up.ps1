@@ -5,7 +5,7 @@
 .DESCRIPTION
     1. Checks Docker, devstack/stack.env and the ports.
     2. Builds the backend jar (skip with -SkipBuild) and starts SQL Server (container mode).
-    3. Creates any missing customer database: beaconculinary (empty; the migration command gives it every migration
+    3. Creates any missing customer database: demo (empty; the migration command gives it every migration
        and the demo data) and testcustomer (T0-7: baseline, starter template, first admin, whose invite link is
        printed here only).
     4. Starts the backend (single-customer mode, the database named by ACTIVE_CUSTOMER or -Customer), Caddy and the
@@ -14,7 +14,7 @@
     T1-1: between 3 and 4, the platform database (created if missing, migrated) and each customer's own database login,
     and every customer registered in it with its <name>.pos.localhost host and its secret names (idempotent).
     T1-3: multi mode (the default) serves every customer at its own address; after 4, each served customer other than
-    beaconculinary gets its smoke account (smoke@<name>.test, SMOKE_PASSWORD) if it has none.
+    demo gets its smoke account (smoke@<name>.test, SMOKE_PASSWORD) if it has none.
     T1-4: each customer has two database logins (the backend's app login: read, write, execute; the migration login:
     db_owner). After registering them, MigrateCustomersCommand updates every customer's database, and the backend starts
     after it. A customer it couldn't update is reported here and answers 503 until fixed (docs/2026-11-26-customer-migrations.md).
