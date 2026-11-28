@@ -69,8 +69,8 @@ public class SecurityConfig {
         cors.setAllowedOriginPatterns(allowedOrigins);
         cors.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
         cors.setAllowedHeaders(List.of("*"));
-        // WS1-1: lets the cross-origin frontend read Retry-After on a 429. O1: and the
-        // Idempotent-Replay header on a 200 that replayed an earlier sale or adjustment.
+        // Same-site requests the backend sees as cross-origin (see cors.allowed-origins). WS1-1: Retry-After on a
+        // 429. O1: and the Idempotent-Replay header on a 200 that replayed an earlier sale or adjustment.
         // O3: and ETag, so the till can send it back as If-None-Match on the next snapshot refresh.
         // T0-1: and X-Request-Id, so a support report can quote the request.
         cors.setExposedHeaders(List.of(HttpHeaders.RETRY_AFTER, "Idempotent-Replay", HttpHeaders.ETAG,

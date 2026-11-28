@@ -64,12 +64,12 @@ class RequestContextFilterTest {
         var request = new MockHttpServletRequest("GET", "/orders/today");
         request.setRemoteAddr(PROXY);
         request.addHeader("Host", "backend:8080");
-        request.addHeader("X-Forwarded-Host", "BeaconCulinary.pos.localhost");
+        request.addHeader("X-Forwarded-Host", "Demo.pos.localhost");
 
         filter.doFilter(request, new MockHttpServletResponse(), (req, res) -> { });
 
         assertThat(output.getAll()).contains("request GET /orders/today status=200")
-                .contains("host=beaconculinary.pos.localhost");
+                .contains("host=demo.pos.localhost");
     }
 
     @Test

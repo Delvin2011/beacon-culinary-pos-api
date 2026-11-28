@@ -135,7 +135,7 @@ class LoginProtectionTestClient {
 
     MvcResult passwordLogin(String email, String password, String ip) throws Exception {
         return mockMvc.perform(post("/auth/login").contentType(MediaType.APPLICATION_JSON)
-                .header("Origin", "http://localhost:3000")
+                .header("Origin", "https://localhost")
                 .with(request -> {
                     request.setRemoteAddr(ip);
                     return request;

@@ -100,7 +100,7 @@ class RequestContextIntegrationTests {
         var healthId = mockMvc.perform(get("/health"))
                 .andReturn().getResponse().getHeader(HEADER);
         var preflightId = mockMvc.perform(options("/orders")
-                        .header("Origin", "http://localhost:3000")
+                        .header("Origin", "https://localhost")
                         .header("Access-Control-Request-Method", "POST"))
                 .andReturn().getResponse().getHeader(HEADER);
 

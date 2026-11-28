@@ -37,7 +37,7 @@ class LoginBurstFilterIntegrationTests {
 
     private MvcResult pinLogin(String ip, long cashierId) throws Exception {
         return mockMvc.perform(post("/auth/pin-login").contentType(MediaType.APPLICATION_JSON)
-                .header("Origin", "http://localhost:3000")
+                .header("Origin", "https://localhost")
                 .with(request -> {
                     request.setRemoteAddr(ip);
                     return request;
@@ -66,7 +66,7 @@ class LoginBurstFilterIntegrationTests {
         var retryAfter = body.get("retryAfterSeconds").asLong();
         assertThat(retryAfter).isBetween(1L, 3600L);
         assertThat(refused.getResponse().getHeader("Retry-After")).isEqualTo(String.valueOf(retryAfter));
-        assertThat(refused.getResponse().getHeader("Access-Control-Allow-Origin")).isEqualTo("http://localhost:3000");
+        assertThat(refused.getResponse().getHeader("Access-Control-Allow-Origin")).isEqualTo("https://localhost");
         assertThat(refused.getResponse().getHeader("Access-Control-Expose-Headers")).contains("Retry-After");
         assertThat(attemptsFor(cashierId)).as("burst refusals write no login_attempts row").isEqualTo(3);
 

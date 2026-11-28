@@ -15,11 +15,11 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
  * T1-3: the allowed browser origins may be patterns, so one setting covers every customer's address. The browser sends
  * its Origin on a sign-in POST even on its own site, and behind the gateway the backend treats it as cross-origin: an
  * origin the setting doesn't cover is refused (403) before sign-in, one it covers reaches sign-in (here 401, a made-up
- * account). Exact addresses keep working (the other tests' http://localhost:3000).
+ * account). Exact addresses keep working (the other tests' https://localhost, the suite customer's address).
  */
 @SpringBootTest
 @AutoConfigureMockMvc
-@TestPropertySource(properties = "cors.allowed-origins=https://*.pos.localhost,http://localhost:3000")
+@TestPropertySource(properties = "cors.allowed-origins=https://*.pos.localhost,https://localhost")
 class CorsOriginPatternsIntegrationTests {
     private static final String BODY = "{\"email\":\"nobody@example.test\",\"password\":\"not-a-password\"}";
 
@@ -28,8 +28,8 @@ class CorsOriginPatternsIntegrationTests {
 
     @Test
     void everyCustomersAddress_matchesThePattern_andOthersAreRefused() throws Exception {
-        for (var origin : new String[]{"https://beaconculinary.pos.localhost", "https://testcustomer.pos.localhost",
-                "http://localhost:3000"}) {
+        for (var origin : new String[]{"https://demo.pos.localhost", "https://testcustomer.pos.localhost",
+                "https://localhost"}) {
             var response = signIn(origin);
             assertThat(response).as(origin + " reaches sign-in").isEqualTo(401);
         }

@@ -28,7 +28,7 @@ import static org.mockito.Mockito.doThrow;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 
 /**
- * T1-3 (single mode): sign-in when the database fails answers 503 DATABASE_UNAVAILABLE with an ERROR line carrying the
+ * T1-3: sign-in when the database fails answers 503 DATABASE_UNAVAILABLE with an ERROR line carrying the
  * request id, records no attempt, and never counts towards the burst limit or a lockout; wrong passwords and PINs answer
  * as before. Login protection is enforcing here, with a burst capacity of 5, so a counted failure would show.
  */

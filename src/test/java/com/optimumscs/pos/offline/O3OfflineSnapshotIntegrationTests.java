@@ -233,13 +233,13 @@ class O3OfflineSnapshotIntegrationTests {
     void crossOrigin_theTillCanReadTheETag_andSendIfNoneMatch() throws Exception {
         var token = tills.pinLogin(cashier, t1);
         var result = mockMvc.perform(on(get("/pos/offline/snapshot"), t1).header("Authorization", "Bearer " + token)
-                .header("Origin", "http://localhost:3000")).andReturn();
+                .header("Origin", "https://localhost")).andReturn();
 
         assertThat(result.getResponse().getStatus()).isEqualTo(200);
-        assertThat(result.getResponse().getHeader("Access-Control-Allow-Origin")).isEqualTo("http://localhost:3000");
+        assertThat(result.getResponse().getHeader("Access-Control-Allow-Origin")).isEqualTo("https://localhost");
         assertThat(result.getResponse().getHeader("Access-Control-Expose-Headers")).contains("ETag");
 
-        var preflight = mockMvc.perform(options("/pos/offline/snapshot").header("Origin", "http://localhost:3000")
+        var preflight = mockMvc.perform(options("/pos/offline/snapshot").header("Origin", "https://localhost")
                 .header("Access-Control-Request-Method", "GET")
                 .header("Access-Control-Request-Headers", "authorization, if-none-match")).andReturn();
         assertThat(preflight.getResponse().getStatus()).isEqualTo(200);

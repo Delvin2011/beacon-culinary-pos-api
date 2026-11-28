@@ -37,11 +37,11 @@ class CustomerScopedStateTest {
             CustomerContext.runAs(A, channel::subscribe);
             CustomerContext.runAs(A, channel::subscribe);
             CustomerContext.runAs(B, channel::subscribe);
-            channel.subscribe(); // no customer: single mode
+            channel.subscribe(); // no customer (the backend's own address)
 
             assertThat(CustomerContext.callAs(A, () -> channel.broadcast("order for A"))).isEqualTo(2);
             assertThat(CustomerContext.callAs(B, () -> channel.broadcast("order for B"))).isEqualTo(1);
-            assertThat(channel.broadcast("single mode")).isEqualTo(1);
+            assertThat(channel.broadcast("no customer")).isEqualTo(1);
             assertThat(CustomerContext.callAs(new CurrentCustomer(3, "nostreams"), () -> channel.broadcast("x"))).isZero();
             assertThat(channel.openStreams()).isEqualTo(4);
             assertThat(channel.keepalive()).as("the keepalive goes to every open stream").isEqualTo(4);
@@ -75,7 +75,7 @@ class CustomerScopedStateTest {
         assertThat(CustomerContext.callAs(B, () -> cache.get("today", 60, () -> "B's figures").value())).isEqualTo("B's figures");
         assertThat(CustomerContext.callAs(A, () -> cache.get("today", 60, () -> "recomputed").value()))
                 .as("A's entry is still cached").isEqualTo("A's figures");
-        assertThat(cache.get("today", 60, () -> "single mode").value()).isEqualTo("single mode");
+        assertThat(cache.get("today", 60, () -> "no customer").value()).isEqualTo("no customer");
     }
 
     /** A settings store that answers differently per customer and counts reads per customer. */

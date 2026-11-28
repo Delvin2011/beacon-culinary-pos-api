@@ -9,6 +9,9 @@ browser ──https://demo.pos.localhost──► Caddy (gateway, :443)
                                                    └─ /*      ─► frontend:3000  (or npm run dev on the host)
 ```
 
+The stack uses port 443: invite links carry no port (they are on the customer's primary host,
+`https://<name>.pos.localhost`), so keep 443 free rather than moving the gateway with `HTTPS_PORT`.
+
 | Part | Here | Production (later) |
 |---|---|---|
 | Gateway | Caddy in a container, `*.pos.localhost`, its own local certificate authority | Azure Front Door, `*.pos.optimumscs.com`, managed certificate |
@@ -329,7 +332,7 @@ old name) and the logins only it uses, after the same confirmation, saying so fi
 |---|---|
 | Browser: "Your connection is not private" | Caddy's root isn't trusted, or an old root is (after `down.ps1 -Volumes`). Section 2 step 4: remove, then import again. Restart the browser |
 | `status.ps1`: name doesn't resolve | The hosts-file line is missing or misspelt (section 2 step 2). `ipconfig /flushdns` after editing |
-| `up.ps1`: "Port 443 is in use" | IIS, IIS Express, Skype or another proxy holds it. Find it: `Get-NetTCPConnection -LocalPort 443 -State Listen \| Select OwningProcess` then `Get-Process -Id <id>`. Stop it, or set `HTTPS_PORT=8443` (and `HTTP_PORT=8080`): addresses become `https://demo.pos.localhost:8443` |
+| `up.ps1`: "Port 443 is in use" | IIS, IIS Express, Skype or another proxy holds it. Find it: `Get-NetTCPConnection -LocalPort 443 -State Listen \| Select OwningProcess` then `Get-Process -Id <id>`. Stop it, or set `HTTPS_PORT=8443` (and `HTTP_PORT=8080`): addresses become `https://demo.pos.localhost:8443` (invite links then need the port added by hand) |
 | `up.ps1`: "Port 14333 is in use" | Set `SQL_HOST_PORT` to another port |
 | "Docker Desktop is not running" | Start it and wait for "Engine running" |
 | 404 with an empty body | No customer has that address: check the name, and `status.ps1` for the registered customers |

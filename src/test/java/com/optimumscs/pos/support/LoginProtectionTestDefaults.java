@@ -26,6 +26,9 @@ public class LoginProtectionTestDefaults implements EnvironmentPostProcessor {
         var all = new java.util.HashMap<>(values);
         // T1-L0: no SSE keepalive in the suite, so stream content is exact; SseKeepaliveIntegrationTests turns it on.
         all.put("app.sse.keepalive-interval", "0");
+        // Cleanup slice: the suite customer's own address (SuiteCustomer), whatever a local .env says; the setting is
+        // required (no default) since the cross-origin frontend's http://localhost:3000 went.
+        all.put("cors.allowed-origins", "https://localhost");
         // T1-6: the retention job's minute tick is off: it would purge on real time while tests insert old attempts;
         // tests run it themselves (purgeWhenDue) with the clock set.
         all.put("security.login-protection.retention-enabled", "false");

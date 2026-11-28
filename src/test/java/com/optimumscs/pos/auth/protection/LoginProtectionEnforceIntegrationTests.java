@@ -168,7 +168,7 @@ class LoginProtectionEnforceIntegrationTests {
         var refused = client.passwordLogin(user.email(), user.password());
         assertThat(refused.getResponse().getStatus()).isEqualTo(429);
         assertThat(refused.getResponse().getHeader("Access-Control-Expose-Headers")).contains("Retry-After");
-        assertThat(refused.getResponse().getHeader("Access-Control-Allow-Origin")).isEqualTo("http://localhost:3000");
+        assertThat(refused.getResponse().getHeader("Access-Control-Allow-Origin")).isEqualTo("https://localhost");
     }
 
     // ---- PIN_PAIR and PIN_ACCOUNT_CEILING ----
