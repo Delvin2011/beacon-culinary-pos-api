@@ -64,9 +64,11 @@ customer's first admin comes from the operator's first-admin command: see
 ```
 
 The integration tests run against a real SQL Server database and delete data, so they always
-use their own database: `TEST_DATASOURCE_URL` when set, otherwise `BeaconculinaryTest` on the
+use their own database: `TEST_DATASOURCE_URL` when set, otherwise `PosTest` on the
 local server. A database whose name doesn't contain "test" is refused. Create the empty database
-once; Flyway builds it when the tests start.
+once; the tests migrate it when they start and serve it as customer `test` at `localhost`, as the app serves every
+customer (`support/tenancy/SuiteCustomer`). Until 2026-11-27 it was `BeaconculinaryTest`: once the suite passes on
+`PosTest`, drop the old one (`DROP DATABASE [BeaconculinaryTest];` in SSMS or sqlcmd).
 
 ## Documentation
 

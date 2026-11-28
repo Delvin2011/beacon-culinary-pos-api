@@ -32,7 +32,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 @Import(ClockTestConfig.class)
 @TestPropertySource(properties = {
         "security.login-protection.mode=enforce",
-        "spring.datasource.hikari.connection-init-sql=SET LOCK_TIMEOUT 2000"
+        "app.tenancy.customer-pool.connection-init-sql=SET LOCK_TIMEOUT 2000"
 })
 class LoginStaffBlocksIntegrationTests {
     @Autowired

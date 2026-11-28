@@ -1,11 +1,10 @@
 # The routing data source (T1-2)
 
-In **multi-customer mode** (`app.tenancy.mode=multi`), every database access goes to the **current customer's own
+Every database access goes to the **current customer's own
 database**. The connection comes from that customer's pool, built from the customer directory and the secret lookup
-(T1-1, `docs/2026-11-24-platform-database.md`). **Single mode (the default) is unchanged**: one database from
-`spring.datasource.*`, Spring Boot's own pool, Flyway at start-up. The full existing suite runs in single mode.
+(T1-1, `docs/2026-11-24-platform-database.md`).
 
-**The rule:** in multi mode, a database access with no current customer is an **error**
+**The rule:** a database access with no current customer is an **error**
 (`NoCurrentCustomerException`). There is never a fallback to a default database.
 
 ```
@@ -37,7 +36,7 @@ REQUIRES_NEW, templates       │  not ACTIVE: error        └─  made on firs
 
 ## 2. How a connection finds its database
 
-`tenancy/routing/CustomerRoutingDataSource` is the application's `dataSource` bean in multi mode. Spring Boot's
+`tenancy/routing/CustomerRoutingDataSource` is the application's `dataSource` bean. Spring Boot's
 Hikari pool backs off. On every new connection it does the following, in order:
 
 | Case | Result |
@@ -76,17 +75,17 @@ thread that carries the customer.
     database location changed. A moved database gets a new pool on its next use.
   - Changes reach the app within the directory's 30-second cache.
 
-## 4. Start-up, JPA and Flyway in multi mode
+## 4. Start-up, JPA and Flyway
 
 The app starts **without connecting to any customer database**: there is no customer at start-up. A test proves it
 with every customer database unreachable.
 
-| Concern | Multi mode (`tenancy/routing/MultiCustomerDataConfig`) | Why |
+| Concern | `tenancy/routing/MultiCustomerDataConfig` | Why |
 |---|---|---|
-| Hibernate dialect | `org.hibernate.dialect.SQLServerDialect`, explicit in `application.yaml` (both modes) | No connection to detect it |
+| Hibernate dialect | `org.hibernate.dialect.SQLServerDialect`, explicit in `application.yaml` | No connection to detect it |
 | Hibernate metadata at boot | `hibernate.boot.allow_jdbc_metadata_access=false` (Hibernate 6.6's `JdbcSettings.ALLOW_METADATA_ON_BOOT`) | Hibernate would otherwise open a connection at start-up to read the database's metadata and version |
-| Database version Hibernate assumes | `app.tenancy.database-major-version` (default **12**, which is what Azure SQL Database reports) | Without metadata Hibernate can't detect it; 12 is what production gets today, and every multi-mode test runs its SQL against the local SQL Server |
-| Spring Boot's Flyway run | A no-op migration strategy; it logs `tenancy multi: customer database migrations are not run at start-up` | T1-4: the operator's `MigrateCustomersCommand` updates every customer database before the app starts (the local stack's `up.ps1` runs it); a customer whose database is behind isn't served |
+| Database version Hibernate assumes | `app.tenancy.database-major-version` (default **12**, which is what Azure SQL Database reports) | Without metadata Hibernate can't detect it; 12 is what production gets today, and every test runs its SQL against the local SQL Server |
+| Spring Boot's Flyway run | Off (`spring.flyway.enabled: false`) | T1-4: the operator's `MigrateCustomersCommand` updates every customer database before the app starts (the local stack's `up.ps1` runs it); a customer whose database is behind isn't served |
 | `spring.datasource.*` | Not used | Every connection is a customer's |
 
 Spring Boot 3.4 reads no database type at boot unless `spring.jpa.database` is set, and `ddl-auto: none` is
@@ -95,7 +94,7 @@ explicit, so nothing else connects at start-up.
 ## 5. In-memory customer data
 
 Data the app keeps in memory is kept **per customer** (`CustomerContext.scopeKey()`), so one customer's data is
-never served to another. In single mode the key is always `""`, which gives the old behaviour.
+never served to another. With no current customer (the backend's own address) the key is `""`.
 
 | What | How |
 |---|---|
@@ -109,11 +108,11 @@ customers, which at worst suppresses one log line).
 
 ## 6. Background work and health
 
-| Work | Multi mode |
+| Work | How |
 |---|---|
 | Scheduled jobs: login-attempt retention (daily, 03:30 in each customer's own time zone), session sweep (every minute) | `tenancy/jobs/CustomerJobs`: once per customer it can serve, inside its context, each failure logged as `job <name> failed for customer <slug>; the other customers' runs go on`. T1-6: section 6a |
 | Demo-account report | Per customer, on its pool's first connection (not at start-up) |
-| `GET /health` | `database` is the **platform** database probe. It adds `customerPools: {open, failing}`: counts from memory, with no customer named and no customer database touched. Single mode's answer is unchanged |
+| `GET /health` | `database` is the **platform** database probe. It adds `customerPools: {open, failing}`: counts from memory, with no customer named and no customer database touched. |
 | Pool sweep, directory refresh | Platform database only |
 | `@TransactionalEventListener`s (kitchen, bar, board, dashboard and settings caches) | Run on the request's thread after its commit, as its customer |
 | Ops commands (`NewDatabaseCommand`, `FirstAdminCommand`, `TenantRegisterCommand`) | Separate processes with their own connections; not affected |
@@ -187,7 +186,8 @@ customers in parallel) if the sweep's time grows towards the minute.
 | `app.tenancy.customer-pool.idle-timeout` | `APP_TENANCY_CUSTOMERPOOL_IDLETIMEOUT` | `5m` (at least 10s) | An idle connection closes (minimum idle is 0) |
 | `app.tenancy.customer-pool.evict-after` | `APP_TENANCY_CUSTOMERPOOL_EVICTAFTER` | `30m` | A pool nobody used for this long is closed |
 | `app.tenancy.customer-pool.connection-timeout` | `APP_TENANCY_CUSTOMERPOOL_CONNECTIONTIMEOUT` | `10s` | How long a request waits for a connection |
-| `app.tenancy.database-major-version` | `APP_TENANCY_DATABASEMAJORVERSION` | 12 | The SQL Server version Hibernate assumes in multi mode |
+| `app.tenancy.customer-pool.connection-init-sql` | `APP_TENANCY_CUSTOMERPOOL_CONNECTIONINITSQL` | none | SQL run on each new connection (Hikari `connectionInitSql`); the tests use `SET LOCK_TIMEOUT 2000` where they hold locks on purpose |
+| `app.tenancy.database-major-version` | `APP_TENANCY_DATABASEMAJORVERSION` | 12 | The SQL Server version Hibernate assumes |
 
 **In Azure:** one Azure SQL database per customer, in an elastic pool.
 - **Connections:** the most an app sends to the elastic pool is instances × customers in use × `maximum-size`.
@@ -201,9 +201,9 @@ customers in parallel) if the sweep's time grows towards the minute.
 ## 8. How requests get their customer
 
 Since T1-3, from the address they were sent to (`docs/2026-11-25-customer-from-address.md`). T1-2's test-only header
-(`TestCustomerFilter`) is gone; the multi-mode tests send a `Host` header. The fixture, `MultiCustomerFixture`, builds
+(`TestCustomerFilter`) is gone; the cross-customer tests send a `Host` header; every other test is served the suite customer at `localhost` (`SuiteCustomer`). The fixture, `MultiCustomerFixture`, builds
 a throwaway platform database and two customer databases from the B116 baseline; `MultiCustomerIntegrationTest` is
-the shared multi-mode context. The local stack runs in multi mode by default.
+the shared two-customer context.
 
 ## 9. Limits until later slices
 
@@ -223,6 +223,6 @@ the shared multi-mode context. The local stack runs in multi mode by default.
 | `MultiModeStartupIntegrationTests` (1) | Starts with every customer database offline, no pool made, Hibernate at version 12; no customer is an error; (T1-3) the backend's own address serves `/health` only |
 | `CustomerScopedStateTest` (3) | Streams, settings and dashboard cache per customer |
 | `MultiCustomerIsolationIntegrationTests` (10) | Written as alpha, never visible as bravo, through JPA, JdbcTemplate, a native query, AppLock, REQUIRES_NEW (`LoginProtectionStore`, `AdminAuthorizationService`), a REQUIRES_NEW `TransactionTemplate` (`AlwaysOnMenuService`) and the dashboard's read-only template; no customer writes nothing anywhere; a request uses the customer it was given |
-| `CustomerJobsIntegrationTests` (8) | Once per active customer, failures isolated and logged with the slug, the real jobs per customer, `/health` in multi mode. T1-6: a suspended customer and one whose database is behind skipped with one WARN (and one pool ERROR) over several runs and resumed with one INFO; a daily job at 03:30 local in Johannesburg and New York, once per local date, over two days; a daily failure for one customer not stopping the other nor retried that day; an invalid zone logged once |
+| `CustomerJobsIntegrationTests` (8) | Once per active customer, failures isolated and logged with the slug, the real jobs per customer, `/health`. T1-6: a suspended customer and one whose database is behind skipped with one WARN (and one pool ERROR) over several runs and resumed with one INFO; a daily job at 03:30 local in Johannesburg and New York, once per local date, over two days; a daily failure for one customer not stopping the other nor retried that day; an invalid zone logged once |
 | `DailyScheduleTest` (6) | T1-6: two zones at 03:30 local plus the offset, once per local day; the spread (fixed per slug, 0 to 20, different minutes in one zone); clocks going forward (a time in the gap still runs) and back (a time occurring twice runs once); a late run after a restart; a time after 23:39 refused |
-| `TenancyModeIntegrationTests` (4, updated) | Multi mode's data source is the routing one; no Hikari pool at start-up |
+| `PlatformDatabaseStartupIntegrationTests` (2) | The data source is the routing one; no Hikari pool at start-up |

@@ -1,6 +1,7 @@
 package com.optimumscs.pos.auth.invite;
 
 import com.optimumscs.pos.support.AuthTestHelper;
+import com.optimumscs.pos.support.tenancy.SuiteCustomer;
 import com.optimumscs.pos.support.TestStaffCleanup;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -157,7 +158,8 @@ class InviteIntegrationTests {
         assertThat(token).hasSize(43);
         assertThat(issued.get("purpose").asText()).isEqualTo("STAFF_SETUP");
         assertThat(issued.get("credentials").asText()).isEqualTo("PIN");
-        assertThat(issued.get("link").isNull()).as("single mode: no customer, so no link (T1-7)").isTrue();
+        assertThat(issued.get("link").asText()).as("on the customer's primary host (T1-7)")
+                .isEqualTo("https://" + SuiteCustomer.HOST + "/invite#t=" + token);
 
         // The database holds the SHA-256 only.
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM [user_invites] WHERE [token_hash] = ?", Integer.class, token)).isZero();

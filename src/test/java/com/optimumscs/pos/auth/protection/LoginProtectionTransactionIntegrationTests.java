@@ -46,7 +46,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 @AutoConfigureMockMvc
 @TestPropertySource(properties = {
         "security.login-protection.mode=monitor",
-        "spring.datasource.hikari.connection-init-sql=SET LOCK_TIMEOUT 2000"
+        "app.tenancy.customer-pool.connection-init-sql=SET LOCK_TIMEOUT 2000"
 })
 class LoginProtectionTransactionIntegrationTests {
     private static final SecureRandom RANDOM = new SecureRandom();

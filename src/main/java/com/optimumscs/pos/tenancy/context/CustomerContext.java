@@ -8,8 +8,8 @@ import java.util.Optional;
 import java.util.function.Supplier;
 
 /**
- * T1-2: the current customer of this thread (docs/2026-11-24-routing-data-source.md). In multi-customer mode the
- * routing data source reads it for every new connection; single mode never reads it.
+ * T1-2: the current customer of this thread (docs/2026-11-24-routing-data-source.md). The routing data source
+ * reads it for every new connection.
  *
  * <p>Set it only with {@link #runAs}, {@link #callAs} or {@link #open} (try-with-resources), which put the previous
  * customer back afterwards, also when the work throws. While a customer is set, log lines carry its slug as
@@ -42,7 +42,7 @@ public final class CustomerContext {
 
     /**
      * The key in-memory customer data is kept under (caches, open streams): {@code "<id>:<slug>"} for the current
-     * customer, {@code ""} when there is none (always so in single mode). Data kept under one key is never served
+     * customer, {@code ""} when there is none (outside a request or a job). Data kept under one key is never served
      * under another.
      */
     public static String scopeKey() {

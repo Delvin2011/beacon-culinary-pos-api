@@ -73,11 +73,10 @@ function Get-Setting([hashtable] $Values, [string] $Key, [string] $Default) {
     The stack's settings with defaults applied and checked. Secrets stay in the returned object (never printed);
     callers pass them on through environment variables only.
 #>
-function Get-StackConfig([string] $Customer, [string] $FrontendMode) {
+function Get-StackConfig([string] $FrontendMode) {
     $values = Read-StackEnv
     $config = [ordered]@{
         StackName          = Get-Setting $values 'STACK_NAME' 'pos-devstack'
-        ActiveCustomer     = Get-Setting $values 'ACTIVE_CUSTOMER' $script:FullHistoryCustomer
         SqlMode            = Get-Setting $values 'SQL_MODE' 'container'
         SqlUser            = Get-Setting $values 'SQL_USER' 'sa'
         SqlPassword        = Get-Setting $values 'SQL_PASSWORD' ''
@@ -94,19 +93,14 @@ function Get-StackConfig([string] $Customer, [string] $FrontendMode) {
         SmokePassword      = Get-Setting $values 'SMOKE_PASSWORD' ''
         PlatformDatabase   = Get-Setting $values 'PLATFORM_DATABASE' 'pos_platform'
         PlatformPassword   = Get-Setting $values 'PLATFORM_DB_PASSWORD' ''
-        # T1-3: multi (every customer at its own address) by default; single serves ACTIVE_CUSTOMER only.
-        TenancyMode        = Get-Setting $values 'TENANCY_MODE' 'multi'
         # The raw settings, for the customers' SECRET_<NAME>_DB_* values (never printed).
         Values             = $values
     }
-    if ($Customer) { $config.ActiveCustomer = $Customer }
     if ($FrontendMode) { $config.FrontendMode = $FrontendMode }
 
-    Assert-CustomerName $config.ActiveCustomer
     if ($config.StackName -cnotmatch '^[a-z0-9][a-z0-9_-]{0,40}$') { throw 'STACK_NAME must be lower-case letters, digits, "-" and "_".' }
     if (@('container', 'host') -notcontains $config.SqlMode) { throw "SQL_MODE must be container or host, was '$($config.SqlMode)'." }
     if ($config.PlatformDatabase -cnotmatch '^[a-z][a-z0-9_]{2,63}$') { throw 'PLATFORM_DATABASE must be lower-case letters, digits and _ (3-64), starting with a letter.' }
-    if (@('single', 'multi') -notcontains $config.TenancyMode) { throw "TENANCY_MODE must be single or multi, was '$($config.TenancyMode)'." }
     if (@('container', 'host', 'none') -notcontains $config.FrontendMode) { throw "FRONTEND_MODE must be container, host or none, was '$($config.FrontendMode)'." }
     if ($config.SqlMode -eq 'container' -and $config.SqlUser -ne 'sa') { throw 'SQL_USER must be sa (or blank) with SQL_MODE=container.' }
     if ([string]::IsNullOrEmpty($config.SqlPassword)) { throw 'SQL_PASSWORD is not set in devstack/stack.env.' }
@@ -162,7 +156,6 @@ function Set-ComposeEnvironment($Config, [string] $FrontendUpstream) {
     # Local builds only: no build record attached, so an unchanged image keeps its ID and its container isn't recreated.
     $env:BUILDX_NO_DEFAULT_ATTESTATIONS = '1'
     $env:STACK_NAME = $Config.StackName
-    $env:ACTIVE_CUSTOMER = $Config.ActiveCustomer
     $env:FRONTEND_REPO = $Config.FrontendRepo
     $env:PUBLIC_PORT_SUFFIX = $Config.PortSuffix
     $env:HTTPS_PORT = "$($Config.HttpsPort)"
@@ -177,23 +170,6 @@ function Set-ComposeEnvironment($Config, [string] $FrontendUpstream) {
     }
     if ($FrontendUpstream) { $env:FRONTEND_UPSTREAM = $FrontendUpstream }
     $env:PLATFORM_DATABASE = $Config.PlatformDatabase
-    $env:APP_TENANCY_MODE = $Config.TenancyMode
-    # T1-3: in multi mode Caddy serves every *.pos.localhost (its single-mode guard matches nothing). T1-7: invite links
-    # are on each customer's primary host, from the platform database (no base URL is set).
-    if ($Config.TenancyMode -eq 'multi') {
-        $env:CADDY_ACTIVE_HOST = '*.pos.localhost'
-        # Every customer's address may call the API (the browser's Origin, even on its own site).
-        $env:STACK_CORS_ALLOWED_ORIGINS = "https://*.pos.localhost$($Config.PortSuffix)"
-    } else {
-        $env:CADDY_ACTIVE_HOST = "$($Config.ActiveCustomer).pos.localhost"
-        $env:STACK_CORS_ALLOWED_ORIGINS = Get-CustomerUrl $Config $Config.ActiveCustomer
-    }
-}
-
-<# T1-3: the customers the backend serves: every managed customer in multi mode, ACTIVE_CUSTOMER in single mode. #>
-function Get-ServedCustomers($Config) {
-    if ($Config.TenancyMode -eq 'multi') { return Get-ManagedCustomers }
-    return @($Config.ActiveCustomer)
 }
 
 <# T1-3: the account smoke.ps1 signs in with at a customer: SMOKE_EMAIL at demo, smoke@<name>.test elsewhere. #>

@@ -17,18 +17,9 @@ public class TenancyProperties {
     /** Credentials in a JDBC URL (user=, password= and their aliases): the URL must not carry them. */
     private static final Pattern CREDENTIALS_IN_URL = Pattern.compile("(?i)[;?&](user|username|password|pwd|uid)\\s*=");
 
-    private TenancyMode mode = TenancyMode.SINGLE;
     private final Platform platform = new Platform();
     /** How long the customer directory's snapshot is used before it is read again. */
     private Duration directoryCacheTtl = Duration.ofSeconds(30);
-
-    public TenancyMode getMode() {
-        return mode;
-    }
-
-    public void setMode(TenancyMode mode) {
-        this.mode = mode == null ? TenancyMode.SINGLE : mode;
-    }
 
     public Platform getPlatform() {
         return platform;
@@ -42,14 +33,10 @@ public class TenancyProperties {
         this.directoryCacheTtl = directoryCacheTtl;
     }
 
-    public boolean isMulti() {
-        return mode == TenancyMode.MULTI;
-    }
-
     /**
-     * What is wrong with the multi-mode settings, by setting name and never by value; empty when they are complete.
+     * What is wrong with the platform database settings, by setting name and never by value; empty when they are complete.
      */
-    public List<String> problemsForMultiMode() {
+    public List<String> problems() {
         var problems = new ArrayList<String>();
         if (blank(platform.url)) {
             problems.add("app.tenancy.platform.url (APP_TENANCY_PLATFORM_URL) is not set");

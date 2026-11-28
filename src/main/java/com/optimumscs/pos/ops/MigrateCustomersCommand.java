@@ -30,7 +30,7 @@ import java.util.stream.Stream;
 
 /**
  * T1-4: the operator's command that updates customer databases with the customer migrations
- * (docs/2026-11-26-customer-migrations.md). In multi-customer mode the app never migrates a customer database; this
+ * (docs/2026-11-26-customer-migrations.md). The app never migrates a customer database; this
  * command does, before a new app version starts. Run like the other operator commands:
  *
  * <pre>

@@ -6,8 +6,6 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
-import org.springframework.boot.autoconfigure.flyway.FlywayMigrationStrategy;
 import org.springframework.boot.autoconfigure.orm.jpa.HibernatePropertiesCustomizer;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
@@ -18,8 +16,7 @@ import javax.sql.DataSource;
 import java.time.Clock;
 
 /**
- * T1-2: the data layer in multi-customer mode (docs/2026-11-24-routing-data-source.md). Nothing here exists in single
- * mode, which keeps Spring Boot's own data source, Flyway run and Hibernate set-up exactly as before.
+ * T1-2: the data layer (docs/2026-11-24-routing-data-source.md): every customer has its own database.
  *
  * <ul>
  *   <li>The application's {@code dataSource} is the {@link CustomerRoutingDataSource} (Spring Boot's Hikari pool backs
@@ -27,13 +24,13 @@ import java.time.Clock;
  *   <li>Hibernate reads no database metadata at start-up ({@code hibernate.boot.allow_jdbc_metadata_access=false}):
  *       there is no customer at start-up, so it can't connect. The dialect is the explicit one in application.yaml;
  *       the version it assumes is {@code app.tenancy.database-major-version} (12: what Azure SQL Database reports).</li>
- *   <li>Spring Boot's Flyway run at start-up does nothing: customer databases are updated by the operator's migration
- *       command before the app starts (T1-4); a customer whose database is behind isn't served ({@link CustomerPools}).</li>
+ *   <li>Spring Boot's Flyway run at start-up is off (spring.flyway.enabled: false): customer databases are updated by
+ *       the operator's migration command before the app starts (T1-4); a customer whose database is behind isn't
+ *       served ({@link CustomerPools}).</li>
  *   <li>Idle and unserved customers' pools are closed by a sweep every minute.</li>
  * </ul>
  */
 @Configuration(proxyBeanMethods = false)
-@ConditionalOnProperty(name = "app.tenancy.mode", havingValue = "multi")
 @EnableConfigurationProperties(CustomerPoolProperties.class)
 public class MultiCustomerDataConfig {
     private static final Logger log = LoggerFactory.getLogger(MultiCustomerDataConfig.class);
@@ -45,7 +42,7 @@ public class MultiCustomerDataConfig {
         return new CustomerPools(directory, secrets, properties, clock, () -> listeners.orderedStream().toList());
     }
 
-    /** The application's only data source in multi mode. Its pools are closed with {@link CustomerPools}. */
+    /** The application's only data source. Its pools are closed with {@link CustomerPools}. */
     @Bean(name = "dataSource", destroyMethod = "")
     public DataSource dataSource(CustomerPools pools) {
         return new CustomerRoutingDataSource(pools);
@@ -60,12 +57,6 @@ public class MultiCustomerDataConfig {
             properties.put("jakarta.persistence.database-major-version", databaseMajorVersion);
             properties.put("jakarta.persistence.database-minor-version", 0);
         };
-    }
-
-    @Bean
-    public FlywayMigrationStrategy customerMigrationsNotAtStartup() {
-        return flyway -> log.info("tenancy multi: customer database migrations are not run at start-up "
-                + "(the operator's migration command updates them; a customer whose database is behind isn't served)");
     }
 
     @Bean

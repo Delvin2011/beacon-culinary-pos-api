@@ -21,7 +21,7 @@ import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Supplier;
 
 /**
- * T1-2: one small connection pool per customer database, multi-customer mode only
+ * T1-2: one small connection pool per customer database
  * (docs/2026-11-24-routing-data-source.md).
  *
  * <ul>
@@ -215,6 +215,9 @@ public class CustomerPools implements AutoCloseable {
         config.setMinimumIdle(0);
         config.setIdleTimeout(properties.getIdleTimeout().toMillis());
         config.setConnectionTimeout(properties.getConnectionTimeout().toMillis());
+        if (properties.getConnectionInitSql() != null && !properties.getConnectionInitSql().isBlank()) {
+            config.setConnectionInitSql(properties.getConnectionInitSql());
+        }
         // No connection now: the first one is made when a request needs it.
         config.setInitializationFailTimeout(-1);
         config.setRegisterMbeans(false);

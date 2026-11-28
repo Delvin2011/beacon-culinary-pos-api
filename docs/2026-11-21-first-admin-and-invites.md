@@ -22,8 +22,8 @@ the first-admin command in one go: see `docs/2026-11-22-new-customer-database.md
 the first-admin command on its own (an existing database, or a rerun when the link expired).
 
 - The app has started once against the customer's database (it applies the migrations, V116 included).
-- T1-7: links from the staff screen are on the customer's primary host (multi mode), or built by the frontend from
-  its own address (single mode). There is no base-URL setting on the app.
+- T1-7: links from the staff screen are on the customer's primary host, from the platform database. There is no
+  base-URL setting on the app.
 - **The app runs with `SPRING_PROFILES_ACTIVE=prod`** (go-live checklist item 10). The startup log shows either
   `LOGIN_PROTECTION_ALERT type=DEMO_ACCOUNTS_ACTIVE count=N guard=on` or `Demo accounts: none active; demo guard
   on`. If it says `guard off`, stop: the prod profile isn't active.

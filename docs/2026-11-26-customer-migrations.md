@@ -1,9 +1,9 @@
 # Customer migrations (T1-4)
 
-In **multi-customer mode** the running app never changes a customer database's schema. An operator command,
+The running app never changes a customer database's schema. An operator command,
 `MigrateCustomersCommand`, applies the customer migrations to each customer database, one at a time, before a new
 app version starts. The app only checks each customer's schema version, and doesn't serve a customer whose database is
-behind. **Single mode is unchanged**: Spring's own Flyway run at start-up (Beacon production today).
+behind.
 
 ## 1. The command
 
@@ -82,7 +82,7 @@ The exception is a migration with statements that can't run in a transaction; av
 - **Reporting views and the schema history:** `db_datareader`.
 - **Insert-only history tables:** their triggers fire with the writer's statement.
 - **Nothing else:** the app creates no temporary tables or other objects and uses no `IDENTITY_INSERT`.
-- **Proved by tests:** every multi-mode test runs as such a login, and `CustomerAppLoginIntegrationTests` checks
+- **Proved by tests:** every cross-customer test runs as such a login, and `CustomerAppLoginIntegrationTests` checks
   each of these.
 
 **Registering the migration login:** `TenantRegisterCommand register ... --migration-login-secret NAME
@@ -92,7 +92,7 @@ never values. The update command refuses a customer without them.
 **The app never resolves the migration login.** Locally the backend container isn't even given those secrets
 (`compose.yaml` lists the app logins only).
 
-## 3. The version check in the app (multi mode)
+## 3. The version check in the app
 
 On a customer pool's **first connection**, after the collation check, the app compares the database's schema version
 with the newest one it contains: the highest `V…` or `B…` file in `db/migration` and `db/baseline` on its classpath.
@@ -128,7 +128,7 @@ app version working.
 | It runs in a transaction | Statements that can't (e.g. `ALTER DATABASE`, full-text index changes) |
 | Applied migrations are never edited | Any change to a `V*.sql` already merged; that includes the baseline `B116__baseline.sql` |
 
-## 5. A release (multi mode)
+## 5. A release
 
 1. Build the new app version.
 2. **Run `MigrateCustomersCommand`** with the new version's jar: every customer database is brought to the new schema,
@@ -190,7 +190,6 @@ Invoke-MigrateCustomers $config @('--customer', 'testcustomer') # UNCHANGED, MIG
 | **The command** | A pipeline step before the deployment, or a **Container Apps job** run by the release (T1-0e), with the same image as the app. Its exit code gates the release |
 | **The migration login's secrets** | In Key Vault (T1-0b). **Only the migration job's identity** may read `<slug>-db-migration-*`; the app's identity reads the `<slug>-db-login`/`-db-password` secrets and the platform login's |
 | **Logins in Azure SQL** | Per customer database, created at provisioning: an app user with the three rights above, and a migration user as `db_owner` (contained users or server logins) |
-| **Single mode** (Beacon production until it moves, T1-11) | Unchanged: Spring's Flyway at start-up, one login |
 
 ## 9. Tests
 
@@ -200,7 +199,7 @@ Invoke-MigrateCustomers $config @('--customer', 'testcustomer') # UNCHANGED, MIG
 | `CustomerPoolsIntegrationTests` (+2) | A database behind is refused without connecting until the recheck, then served once updated; one ahead is served with a WARN |
 | `CustomerSchemaBehindIntegrationTests` | End to end: 503 `CUSTOMER_UNAVAILABLE` and the ERROR while another customer is served; after the command, served again without a restart |
 | `CustomerAppLoginIntegrationTests` (2) | The app's connection is the app login, not an owner. Locks, writes, the insert-only history, the views. Create, alter, drop and create view refused |
-| Every multi-mode test | Runs as the restricted app login (`MultiCustomerFixture`) |
+| The cross-customer tests | Run as the restricted app login (`MultiCustomerFixture`) |
 | `PlatformMigrationIntegrationTests`, `TenantRegisterCommandIntegrationTests` | V2's columns, both or neither; register, keep and show the migration secret names |
 | `devstack.tests.ps1` (+7) | The migration login settings, each login's rights, the command's container call carrying secrets by name only |
 

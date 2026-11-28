@@ -1,5 +1,6 @@
 package com.optimumscs.pos.common.logging;
 
+import com.optimumscs.pos.support.tenancy.SuiteCustomer;
 import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
@@ -92,7 +93,7 @@ class RequestLogFieldsIntegrationTests {
         mockMvc.perform(on(get("/pos/till-status"), till).header("Authorization", "Bearer " + token)).andReturn();
         var signedIn = lastRequestEvent("/pos/till-status");
         assertThat(signedIn.getMDCPropertyMap())
-                .containsEntry("tenantId", "default")
+                .containsEntry("tenantId", SuiteCustomer.SLUG)
                 .containsEntry("userId", Long.toString(cashier.id()))
                 .containsEntry("role", "CASHIER")
                 .containsEntry("deviceId", till.id())

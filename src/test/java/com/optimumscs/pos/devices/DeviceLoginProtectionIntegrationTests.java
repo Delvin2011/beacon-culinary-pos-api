@@ -34,7 +34,7 @@ import static org.assertj.core.api.Assertions.assertThat;
         "security.device-trust.mode=required",
         "security.device-trust.device-pin.max-failures=4",
         "security.login-protection.mode=enforce",
-        "spring.datasource.hikari.connection-init-sql=SET LOCK_TIMEOUT 2000"
+        "app.tenancy.customer-pool.connection-init-sql=SET LOCK_TIMEOUT 2000"
 })
 class DeviceLoginProtectionIntegrationTests {
     @Autowired

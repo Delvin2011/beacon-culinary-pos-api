@@ -144,7 +144,6 @@ public final class MultiCustomerFixture {
 
     Map<String, Object> settings() {
         var settings = new HashMap<String, Object>();
-        settings.put("app.tenancy.mode", "multi");
         settings.put("app.tenancy.platform.url", platform.url());
         settings.put("app.tenancy.platform.username", platform.username());
         settings.put("app.tenancy.platform.password", platform.password());

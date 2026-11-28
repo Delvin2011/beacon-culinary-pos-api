@@ -9,8 +9,8 @@ import java.util.regex.Pattern;
 
 /**
  * T1-4: the newest customer schema version this app contains: the highest versioned migration in
- * {@code db/migration} (V...) or baseline in {@code db/baseline} (B...) on its classpath. Read once. In multi-customer
- * mode a customer whose database is behind it isn't served ({@link CustomerPools}); docs/2026-11-26-customer-migrations.md.
+ * {@code db/migration} (V...) or baseline in {@code db/baseline} (B...) on its classpath. Read once. A
+ * customer whose database is behind it isn't served ({@link CustomerPools}); docs/2026-11-26-customer-migrations.md.
  */
 public final class AppSchemaVersion {
     private static final Pattern FILE = Pattern.compile("^[VB]([0-9]+(?:[._][0-9]+)*)__.+\\.sql$");

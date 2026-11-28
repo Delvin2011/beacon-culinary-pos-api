@@ -5,7 +5,7 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 import java.time.Duration;
 
 /**
- * T1-2: each customer database's connection pool in multi-customer mode (docs/2026-11-24-routing-data-source.md).
+ * T1-2: each customer database's connection pool (docs/2026-11-24-routing-data-source.md).
  * Small on purpose: an app instance may hold a pool for every active customer.
  */
 @ConfigurationProperties(prefix = "app.tenancy.customer-pool")
@@ -20,6 +20,8 @@ public class CustomerPoolProperties {
     private Duration connectionTimeout = Duration.ofSeconds(10);
     /** T1-4: a customer whose database was behind the app is refused this long before its version is checked again. */
     private Duration schemaRecheck = Duration.ofSeconds(30);
+    /** SQL run on every new connection (Hikari connectionInitSql), e.g. SET LOCK_TIMEOUT; none by default. */
+    private String connectionInitSql;
 
     public int getMaximumSize() {
         return maximumSize;
@@ -51,6 +53,14 @@ public class CustomerPoolProperties {
 
     public void setConnectionTimeout(Duration connectionTimeout) {
         this.connectionTimeout = connectionTimeout;
+    }
+
+    public String getConnectionInitSql() {
+        return connectionInitSql;
+    }
+
+    public void setConnectionInitSql(String connectionInitSql) {
+        this.connectionInitSql = connectionInitSql;
     }
 
     public Duration getSchemaRecheck() {

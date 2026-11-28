@@ -16,8 +16,8 @@ import java.util.concurrent.CopyOnWriteArrayList;
  * screen gets nothing more. Channels come from {@link SseKeepalive#channel(String)}, which keeps them all alive.
  *
  * <p>T1-2: the open streams are kept per customer ({@link CustomerContext#scopeKey()}): a stream belongs to the
- * customer current when it was opened, and an event goes only to the current customer's streams. In single mode
- * there is one customer, so this is the old behaviour. The keepalive goes to every open stream.
+ * customer current when it was opened, and an event goes only to the current customer's streams. The
+ * keepalive goes to every open stream.
  */
 public final class SseChannel {
     private final String name;

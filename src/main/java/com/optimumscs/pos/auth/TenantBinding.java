@@ -18,9 +18,9 @@ import java.io.IOException;
 
 /**
  * T1-5: access and refresh tokens are bound to the customer they were issued at (docs/2026-11-25-customer-bound-credentials.md).
- * In multi mode a new token carries the customer's id as {@value #CLAIM}, and a token is accepted only where that id is
- * the current customer's (T1-3 sets it from the address); one without the claim is refused. In single mode there is no
- * current customer: no claim, no check, as before. A refusal is 401 {@value #CODE}, logged at WARN (never the token).
+ * A new token carries the customer's id as {@value #CLAIM}, and a token is accepted only where that id is the current
+ * customer's (T1-3 sets it from the address); one without the claim, or with no current customer, is
+ * refused. A refusal is 401 {@value #CODE}, logged at WARN (never the token).
  */
 public final class TenantBinding {
     public static final String CLAIM = "tid";
@@ -33,7 +33,7 @@ public final class TenantBinding {
     private TenantBinding() {
     }
 
-    /** The current customer's id for a new token's claim; null with no current customer (single mode: no claim). */
+    /** The current customer's id for a new token's claim; null with no current customer (accepted nowhere). */
     static Long currentCustomerId() {
         return CustomerContext.current().map(CurrentCustomer::id).orElse(null);
     }
@@ -41,15 +41,12 @@ public final class TenantBinding {
     /** Whether this token may be used here; logs a WARN with the customer ids when it may not. */
     static boolean accepted(Jwt jwt, String kind) {
         var current = CustomerContext.current();
-        if (current.isEmpty()) {
-            return true;
-        }
         var tid = jwt.getTenantId();
-        if (tid != null && tid == current.get().id()) {
+        if (tid != null && current.isPresent() && tid == current.get().id()) {
             return true;
         }
         log.warn("{}: a {} issued for customer {} was presented at customer {}", CODE, kind,
-                tid == null ? "(none)" : tid, current.get().slug());
+                tid == null ? "(none)" : tid, current.map(CurrentCustomer::slug).orElse("(none)"));
         return false;
     }
 

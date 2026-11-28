@@ -28,7 +28,7 @@ import java.util.function.Predicate;
 import java.util.stream.Collectors;
 
 /**
- * T1-3: in multi-customer mode, every request's customer comes from the address it was sent to, before anything else
+ * T1-3: every request's customer comes from the address it was sent to, before anything else
  * touches a database (docs/2026-11-25-customer-from-address.md). Registered right after the request log filter, ahead
  * of Spring Security, the burst limit, device resolution and the JWT filter.
  *

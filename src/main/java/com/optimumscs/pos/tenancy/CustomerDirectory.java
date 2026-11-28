@@ -17,7 +17,7 @@ import java.util.Map;
 import java.util.Optional;
 
 /**
- * T1-1: the customer directory (multi mode only): finds a customer by host or slug and lists the active ones, from
+ * T1-1: the customer directory: finds a customer by host or slug and lists the active ones, from
  * the platform database.
  *
  * <p>The whole directory (a handful of rows) is read as one snapshot and used for {@code app.tenancy.directory-cache-ttl}

@@ -19,8 +19,11 @@
     customer's) is skipped and named.
 
     It refuses a database that isn't the stack's: the customer must be one of the stack's, its database must exist on
-    the stack's SQL Server, and the backend must be serving it (T1-3: in multi mode, every customer at its own address;
-    in single mode, ACTIVE_CUSTOMER only). It only calls https://<customer>.pos.localhost.
+    the stack's SQL Server, and the backend must be serving it at its own address. It only calls
+    https://<customer>.pos.localhost.
+
+.PARAMETER Customer
+    The customer to plan for (default demo).
 
 .PARAMETER Portions
     Portions (and extras) per item when planning (default 20).
@@ -32,22 +35,17 @@ param(
 )
 . (Join-Path $PSScriptRoot '_common.ps1')
 
-$config = Get-StackConfig -Customer $Customer
+$config = Get-StackConfig
 Assert-Docker
 Assert-StackNetwork $config
-$name = $config.ActiveCustomer
+$name = if ($Customer) { $Customer } else { $script:FullHistoryCustomer }
+Assert-CustomerName $name
 
 # --- the stack's database only ---
 if ((Get-ManagedCustomers) -notcontains $name) { throw "$name isn't one of the stack's customers ($((Get-ManagedCustomers) -join ', '))." }
 if (-not (Test-StackDatabase $config $name)) { throw "There is no database $name on the stack's SQL Server." }
-$backendEnv = Invoke-Docker @('inspect', '--format', '{{range .Config.Env}}{{println .}}{{end}}', "$($config.StackName)-backend-1")
-if ($backendEnv -contains 'APP_TENANCY_MODE=multi') {
-    # T1-3: multi mode serves every registered customer at its own address.
-    if ((Invoke-StackApi 'GET' "$(Get-CustomerUrl $config $name)/api/health" $null).Status -ne 200) {
-        throw "The backend isn't serving $name at $(Get-CustomerUrl $config $name) (status.ps1 says why)."
-    }
-} elseif (-not ($backendEnv | Where-Object { $_ -like 'SPRING_DATASOURCE_URL=*' -and $_ -match "databaseName=$name;" })) {
-    throw "The backend isn't serving $name. Run devstack/scripts/up.ps1 -Customer $name first."
+if ((Invoke-StackApi 'GET' "$(Get-CustomerUrl $config $name)/api/health" $null).Status -ne 200) {
+    throw "The backend isn't serving $name at $(Get-CustomerUrl $config $name) (status.ps1 says why)."
 }
 if (-not $config.SmokeEmail -or -not $config.SmokePassword) { throw 'Set SMOKE_EMAIL and SMOKE_PASSWORD (an ADMIN account) in devstack/stack.env.' }
 

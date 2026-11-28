@@ -4,6 +4,7 @@ import com.optimumscs.pos.support.AuthTestHelper;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import com.optimumscs.pos.support.tenancy.SuiteCustomer;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -58,8 +59,9 @@ class O2bReportBusinessNameIntegrationTests {
     void aBlankStoredName_countsAsNone() throws Exception {
         setBusinessName("   ");
 
+        // T1-7: none saved, so the customer's name in the customer directory.
         xReading().andExpect(status().isOk())
-                .andExpect(jsonPath("$.meta.business").doesNotExist());
+                .andExpect(jsonPath("$.meta.business.name").value(SuiteCustomer.NAME));
     }
 
     private ResultActions xReading() throws Exception {

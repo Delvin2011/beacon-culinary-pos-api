@@ -12,7 +12,7 @@ row that can't apply says so, with the reason.
 
 How to write one:
 
-- **Multi mode only.** Extend `support/tenancy/MultiCustomerIntegrationTest` (customers alpha and bravo, at
+- **Two customers.** Extend `support/tenancy/MultiCustomerIntegrationTest` (customers alpha and bravo, at
   `alpha.pos.localhost` and `bravo.pos.localhost`); the tag comes with it. A test that can't extend it (its own
   throwaway customers, or a plain unit test run as each customer with `CustomerContext.runAs`) carries
   `@Tag(MultiCustomerIntegrationTest.TAG)` itself.
@@ -108,7 +108,7 @@ event never reaching the other customer's stream; from T1-10, the first customer
 second never being its own; an unknown address answering an empty 404.
 
 **In a real browser (check-all steps 11 and 12).** check-all first checks that the stack serves the frontend commit
-under test, then runs the frontend's `e2e/stack-cross-customer.spec.ts` against it in multi mode. Each address shows
+under test, then runs the frontend's `e2e/stack-cross-customer.spec.ts` against it. Each address shows
 its own name, kitchen, device storage and sessions, and an offline sale syncs only into its own customer. The
 frontend's docs/2026-11-25-customer-responses.md, section 8, has the details. Offline selling is on in the stack for it.
 

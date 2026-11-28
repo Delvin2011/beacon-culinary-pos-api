@@ -3,11 +3,11 @@
     T1-L0: the end-to-end check through the gateway, as a browser would call it.
 
 .DESCRIPTION
-    T1-3: in multi mode (the stack's default) it checks demo and testcustomer in one run, each at its own
-    https://<customer>.pos.localhost; in single mode the active customer only.
+    T1-3: it checks demo and testcustomer in one run, each at its own https://<customer>.pos.localhost (-Customer:
+    that one only).
     At each customer:
       1. /api/health is UP through the proxy, with an X-Request-Id header. T1-7: /api/public/branding answers 200
-         without sign-in, logoUrl null, Cache-Control public, max-age=300, and in multi mode the customer's own name
+         without sign-in, logoUrl null, Cache-Control public, max-age=300, and the customer's own name
          (its name in the platform database: Demo Canteen, Test Customer).
          T1-10: /api/pos/till-status reports offlineEnabled true (the stack turns offline selling on).
       2. Password sign-in (demo: SMOKE_EMAIL; the others: their smoke account smoke@<name>.test, made by up.ps1;
@@ -17,10 +17,10 @@
       4. The kitchen stream, opened through the proxy, delivers the event of an order placed through the API within
          5 s, stays open (2 minutes for the first customer, -Quick: 5 s; 5 s for the others), and still delivers the
          next event after that.
-    Multi mode, across customers: while one customer's order is placed, a kitchen stream held open at every other
+    Across customers: while one customer's order is placed, a kitchen stream held open at every other
     customer receives no event at all; and an address no customer has (Host: nobody.pos.localhost, through Caddy)
     answers 404 with an empty body on /api/health and on /api/public/board/today.
-    T1-10, multi mode: the first customer's refresh cookie is refused at the second (401 TENANT_MISMATCH), and the
+    T1-10: the first customer's refresh cookie is refused at the second (401 TENANT_MISMATCH), and the
     order the check placed at the first customer, asked for by its id at the second, is never the first's (404, or
     the second customer's own order with that id).
     The order: one kitchen item from today's menu (READY, kitchen station), paid in cash, on the till's open shift
@@ -49,12 +49,10 @@ param(
 . (Join-Path $PSScriptRoot '_common.ps1')
 Add-Type -AssemblyName System.Net.Http
 
-$config = Get-StackConfig -Customer $Customer
+$config = Get-StackConfig
 Assert-Docker
 if (-not $config.SmokeEmail -or -not $config.SmokePassword) { throw 'Set SMOKE_EMAIL and SMOKE_PASSWORD (an ADMIN account) in devstack/stack.env.' }
-$multi = $config.TenancyMode -eq 'multi'
-$customers = @($config.ActiveCustomer)
-if ($multi -and -not $Customer) { $customers = @($script:FullHistoryCustomer, $script:CleanCustomer) }
+if ($Customer) { Assert-CustomerName $Customer; $customers = @($Customer) } else { $customers = @($script:FullHistoryCustomer, $script:CleanCustomer) }
 $backendContainer = "$($config.StackName)-backend-1"
 $holdSeconds = 120
 if ($Quick) { $holdSeconds = 5 }
@@ -181,13 +179,13 @@ try {
             throw 'Stopping: the gateway is not reachable.'
         }
 
-        # T1-7: the customer's public details, no sign-in. In multi mode the name is its own: the stack's receipt settings
+        # T1-7: the customer's public details, no sign-in. The name is its own: the stack's receipt settings
         # have none, so it is the customer's name in the platform database.
         $branding = Invoke-Api 'GET' '/api/public/branding'
         $cache = if ($branding.Headers.ContainsKey('Cache-Control')) { $branding.Headers['Cache-Control'] -join ', ' } else { '(none)' }
         $brandingOk = $branding.Status -eq 200 -and $branding.Json -and $null -eq $branding.Json.logoUrl -and $cache -eq 'public, max-age=300'
         $brandingName = if ($branding.Json) { [string]$branding.Json.name } else { '' }
-        if ($multi) { $brandingOk = $brandingOk -and $brandingName -ceq (Get-StackDisplayName $name) }
+        $brandingOk = $brandingOk -and $brandingName -ceq (Get-StackDisplayName $name)
         Add-Result "${label}branding" $brandingOk "$(Describe $branding), name '$brandingName', Cache-Control $cache"
 
         # T1-10: the stack turns offline selling on (compose.yaml); the till's public status says so.
@@ -245,7 +243,7 @@ try {
         }
     }
 
-    # --- T1-5, multi mode: a token from one customer is refused at the other ---
+    # --- T1-5: a token from one customer is refused at the other ---
     if ($customers.Count -gt 1) {
         $script:base = Get-CustomerUrl $config $customers[1]
         $foreign = Invoke-Api 'GET' '/api/admin/staff' $null $tokens[$customers[0]]
@@ -388,8 +386,8 @@ try {
         $first = $false
     }
 
-    # --- multi mode: an address no customer has ---
-    if ($multi -and -not $Customer) {
+    # --- across customers: an address no customer has ---
+    if (-not $Customer) {
         # T1-10: the first customer's order, by its id, at the second: never the first's.
         if ($placed[$customers[0]] -and $tokens[$customers[1]]) {
             $script:base = Get-CustomerUrl $config $customers[1]

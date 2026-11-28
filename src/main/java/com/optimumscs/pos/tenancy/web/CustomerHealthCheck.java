@@ -6,7 +6,6 @@ import jakarta.annotation.PreDestroy;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
 
@@ -22,14 +21,13 @@ import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicLong;
 
 /**
- * T1-3, multi mode: GET /health at a customer's address reports THAT customer's database, so each till's connection
+ * T1-3: GET /health at a customer's address reports THAT customer's database, so each till's connection
  * indicator means something. A {@code SELECT 1} through the customer's own pool on a background thread, given at most
  * {@link #TIMEOUT}; the answer is kept for {@link #CACHE_FOR} per customer, so tills polling every few seconds cost at
  * most one query per customer per 5 seconds. Each customer has at most one probe running, and one slow database never
  * holds up another customer's answer. Logs once per customer when the answer changes.
  */
 @Component
-@ConditionalOnProperty(name = "app.tenancy.mode", havingValue = "multi")
 public class CustomerHealthCheck {
     static final Duration TIMEOUT = Duration.ofSeconds(2);
     static final Duration CACHE_FOR = Duration.ofSeconds(5);

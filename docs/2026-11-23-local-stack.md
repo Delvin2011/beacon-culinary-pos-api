@@ -17,7 +17,7 @@ browser ──https://demo.pos.localhost──► Caddy (gateway, :443)
 | Backend | This repository's `Dockerfile`, no published port | Container Apps, reached only through Front Door |
 | Settings and secrets | `devstack/stack.env` (git-ignored) | Key Vault secrets and Container Apps settings |
 | Database | SQL Server 2022 container (or your own SQL Server), collation `SQL_Latin1_General_CP1_CI_AS` | Azure SQL, same collation |
-| Customers | `demo` and `testcustomer`, both served at once, each at its own address (multi mode, T1-3), each with its own database login | One database per customer |
+| Customers | `demo` and `testcustomer`, both served at once, each at its own address (T1-3), each with its own database login | One database per customer |
 | Platform database | `pos_platform`: the customers, their hosts and where their databases are (T1-1, `docs/2026-11-24-platform-database.md`) | Its own Azure SQL database |
 
 ## 1. What to install (once)
@@ -205,23 +205,14 @@ stack's containers before the backend tests (the suite uses your own SQL Server)
 It prints the commit it runs on and the free memory, and fails if HEAD moves during the run. Run it from a terminal;
 a Claude Code background command can be stopped when memory runs low.
 
-## 4. Multi mode (the default) and single mode
+## 4. Every customer at its own address
 
-**Multi mode (T1-3, `TENANCY_MODE` blank or `multi`):** every customer at its own address at the same time,
+T1-3: every customer at its own address at the same time,
 `https://demo.pos.localhost` and `https://testcustomer.pos.localhost`. The backend works out the customer
 from the address (`docs/2026-11-25-customer-from-address.md`) and uses that customer's own database. An address no
 customer has answers 404 with an empty body.
 
-**Single mode** serves one database, `ACTIVE_CUSTOMER` (default `demo`); any other `*.pos.localhost`
-answers 503 "not the active customer" at Caddy:
-
-```powershell
-.\devstack\scripts\up.ps1 -TenancyMode single                         # this run only
-.\devstack\scripts\up.ps1 -TenancyMode single -Customer testcustomer  # another customer
-# or set TENANCY_MODE=single (and ACTIVE_CUSTOMER) in devstack\stack.env
-```
-
-The frontend image is the same for every customer, so switching reuses it. The databases stay as they are.
+The frontend image is the same for every customer.
 
 | Database | Built by | Contents |
 |---|---|---|
@@ -229,13 +220,12 @@ The frontend image is the same for every customer, so switching reuses it. The d
 | `testcustomer` | `scripts/new-customer-database.ps1` (T0-7): `NewDatabaseCommand --starter`, then `FirstAdminCommand` | The baseline, the required data, the starter template, one admin (invite only) |
 | `new-customer.ps1 <name>` | The same as `testcustomer` | The same, first admin `admin@<name>.test` |
 
-The backend always runs with `APP_FLYWAY_INCLUDEBASELINE=true`: a full-history database ignores the baseline and a
-T0-7 database needs it, so both validate. Every database exists before the backend starts, so the backend never
-builds one itself.
+The backend runs no migrations: every customer database exists and is updated by the migration command before the
+backend starts (full history for demo, the baseline for testcustomer).
 
 **The platform database (T1-1).** `up.ps1` also creates `pos_platform`, gives each customer database its own
-logins and registers every customer as `<name>.pos.localhost`; `status.ps1` lists them, and in multi mode the
-customers the backend has served. Details: `docs/2026-11-24-platform-database.md`.
+logins and registers every customer as `<name>.pos.localhost`; `status.ps1` lists them, and the customers the
+backend has served. Details: `docs/2026-11-24-platform-database.md`.
 
 **Customer migrations (T1-4).** Each customer database has two logins: the backend's app login (read, write and
 execute only) and a migration login (`db_owner`). Before the backend starts, `up.ps1` runs `MigrateCustomersCommand`
@@ -267,9 +257,9 @@ only while the stack runs, and `reset.ps1` / `down.ps1 -Volumes` replace or dele
 
 ## 6. The smoke check
 
-`smoke.ps1` checks, through the gateway and as a browser would. In multi mode it checks demo and
+`smoke.ps1` checks, through the gateway and as a browser would. It checks demo and
 testcustomer in one run (demo with `SMOKE_EMAIL`, testcustomer with its smoke account), each at its own
-address; the 2-minute hold is at the first customer only. Also in multi mode: while one customer's order is placed,
+address; the 2-minute hold is at the first customer only. Also: while one customer's order is placed,
 the other customer's kitchen stream receives nothing, and `nobody.pos.localhost` (a forged Host through Caddy)
 answers 404 with an empty body on `/api/health` and `/api/public/board/today`. And (T1-5) demo's token
 presented at testcustomer answers 401 `TENANT_MISMATCH`; (T1-10) so does its refresh cookie, and its order asked for
@@ -329,7 +319,7 @@ Set `SQL_MODE=host`, `SQL_USER` and `SQL_PASSWORD` (a SQL login allowed to creat
 authentication allowed. The containers reach it as `host.docker.internal`. The databases are still created with
 `COLLATE SQL_Latin1_General_CP1_CI_AS`, whatever your server's default (often `Latin1_General_CI_AS`).
 `reset.ps1` drops only the stack's databases (`demo`, `testcustomer` and those made with
-`new-customer.ps1`); it never touches others such as `BeaconculinaryTest`. Don't point it at a server whose
+`new-customer.ps1`); it never touches others such as the test suite's `PosTest`. Don't point it at a server whose
 `demo` database you want to keep. A full reset also drops a leftover `beaconculinary` database (the demo customer's
 old name) and the logins only it uses, after the same confirmation, saying so first; nothing when there is none.
 
@@ -342,8 +332,7 @@ old name) and the logins only it uses, after the same confirmation, saying so fi
 | `up.ps1`: "Port 443 is in use" | IIS, IIS Express, Skype or another proxy holds it. Find it: `Get-NetTCPConnection -LocalPort 443 -State Listen \| Select OwningProcess` then `Get-Process -Id <id>`. Stop it, or set `HTTPS_PORT=8443` (and `HTTP_PORT=8080`): addresses become `https://demo.pos.localhost:8443` |
 | `up.ps1`: "Port 14333 is in use" | Set `SQL_HOST_PORT` to another port |
 | "Docker Desktop is not running" | Start it and wait for "Engine running" |
-| 503 "not the active customer" | Single mode: that customer isn't the one being served (section 4) |
-| 404 with an empty body | No customer has that address (multi mode): check the name, and `status.ps1` for the registered customers |
+| 404 with an empty body | No customer has that address: check the name, and `status.ps1` for the registered customers |
 | 503 `CUSTOMER_SUSPENDED` | The customer is suspended in the platform database (`TenantRegisterCommand activate`) |
 | 502 on pages, `/api` fine | No frontend: no `Dockerfile` in `FRONTEND_REPO` yet, or `FRONTEND_MODE=host` without `npm run dev` running |
 | Backend not healthy | `docker compose -p pos-devstack logs backend`. Common: a wrong `SQL_PASSWORD` after the SQL volume was created with another one (the volume keeps the first; `down.ps1 -Volumes` starts again) |

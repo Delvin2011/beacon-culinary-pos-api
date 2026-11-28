@@ -228,7 +228,7 @@ Invoke-Step 'smoke' 'stack-smoke' { Invoke-StackScript 'smoke.ps1' $smokeArgs } 
 # --- 11. the frontend the stack serves is the one under test (T1-10): its service worker's build id names the commit ---
 Invoke-Step 'stack frontend build' 'stack-frontend-build' {
     if ($configProblem) { throw $configProblem }
-    $url = (Get-CustomerUrl $config @(Get-ServedCustomers $config)[0]) + '/sw.js'
+    $url = (Get-CustomerUrl $config @(Get-ManagedCustomers)[0]) + '/sw.js'
     $sw = (Invoke-WebRequest -Uri $url -UseBasicParsing -TimeoutSec 30).Content
     $version = [regex]::Match($sw, 'const SW_VERSION = "([^"]+)"')
     if (-not $version.Success) { throw "rebuild the stack: $url has no SW_VERSION." }
@@ -255,8 +255,8 @@ if (-not $stackE2eSkip -and @($results | Where-Object { $_.Step -eq 'stack front
     $stackE2eSkip = 'the stack serves another frontend build'
 }
 Invoke-Step 'frontend stack e2e' 'frontend-stack-e2e' {
-    $customers = @(Get-ServedCustomers $config)
-    if ($customers.Count -lt 2) { throw 'The stack e2e needs multi mode (two customers at their own addresses).' }
+    $customers = @(Get-ManagedCustomers)
+    if ($customers.Count -lt 2) { throw 'The stack e2e needs two customers at their own addresses.' }
     # The settings live in this step's environment only, and the password is never printed or on a command line.
     $settings = [ordered]@{
         STACK_E2E = '1'

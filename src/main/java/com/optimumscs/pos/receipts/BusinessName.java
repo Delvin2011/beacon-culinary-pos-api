@@ -3,7 +3,6 @@ package com.optimumscs.pos.receipts;
 import com.optimumscs.pos.tenancy.Customer;
 import com.optimumscs.pos.tenancy.CustomerDirectory;
 import com.optimumscs.pos.tenancy.context.CustomerContext;
-import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Component;
 
 import java.util.Optional;
@@ -15,15 +14,15 @@ import java.util.Optional;
  *
  * <p>T1-7: the customer's own receipt settings' businessName; while that's empty, the customer's
  * name in the customer directory (tenants.display_name, set when it was registered); with no current
- * customer (single mode) and no saved name, none. There is no platform-wide name any more (the
+ * customer (outside a request) and no saved name, none. There is no platform-wide name any more (the
  * former app.business.name), so one customer's name is never shown for another.
  */
 @Component
 public class BusinessName {
     private final ReceiptSettingsStore store;
-    private final ObjectProvider<CustomerDirectory> directory;
+    private final CustomerDirectory directory;
 
-    public BusinessName(ReceiptSettingsStore store, ObjectProvider<CustomerDirectory> directory) {
+    public BusinessName(ReceiptSettingsStore store, CustomerDirectory directory) {
         this.store = store;
         this.directory = directory;
     }
@@ -39,8 +38,7 @@ public class BusinessName {
 
     private Optional<String> directoryName() {
         return CustomerContext.current()
-                .flatMap(current -> Optional.ofNullable(directory.getIfAvailable())
-                        .flatMap(found -> found.findBySlug(current.slug())))
+                .flatMap(current -> directory.findBySlug(current.slug()))
                 .map(Customer::displayName)
                 .filter(name -> !name.isBlank());
     }

@@ -4,6 +4,7 @@ import com.optimumscs.pos.support.AuthTestHelper;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import com.optimumscs.pos.support.tenancy.SuiteCustomer;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -11,15 +12,13 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 
-import static org.hamcrest.Matchers.empty;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
- * T0-4a (contract section 6): with no name in the receipt settings (and, T1-7, no customer directory:
- * single mode), statement reports print no business name: meta.business and the "Business" header
- * item are left out. A name saved in the receipt settings is printed as before.
+ * T0-4a (contract section 6), T1-7: with no name in the receipt settings, statement reports print the customer's
+ * name in the customer directory. A name saved in the receipt settings is printed as before.
  */
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -46,10 +45,10 @@ class T04aBlankBusinessNameIntegrationTests {
     }
 
     @Test
-    void withNoNameAnywhere_noBusinessNameIsPrinted() throws Exception {
+    void withNoReceiptSettingsName_theCustomersDirectoryNameIsPrinted() throws Exception {
         xReading().andExpect(status().isOk())
-                .andExpect(jsonPath("$.meta.business").doesNotExist())
-                .andExpect(jsonPath(HEADER_BUSINESS, empty()))
+                .andExpect(jsonPath("$.meta.business.name").value(SuiteCustomer.NAME))
+                .andExpect(jsonPath(HEADER_BUSINESS).isNotEmpty())
                 .andExpect(jsonPath("$.sections[?(@.key == 'header')].items[?(@.label == 'Report')]").isNotEmpty());
     }
 

@@ -9,7 +9,7 @@ import org.springframework.beans.factory.DisposableBean;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 /**
- * T1-1: the platform database (multi mode only): its own small connection pool, separate from the customer data
+ * T1-1: the platform database: its own small connection pool, separate from the customer data
  * source, and its own migrations (classpath:db/platform), applied when this bean is made. {@link TenancyConfig} makes
  * the customer data source depend on this bean, so the platform migrations finish before anything touches a customer
  * database.
@@ -26,9 +26,9 @@ public class PlatformDatabase implements DisposableBean {
     private final String version;
 
     public PlatformDatabase(TenancyProperties properties) {
-        var problems = properties.problemsForMultiMode();
+        var problems = properties.problems();
         if (!problems.isEmpty()) {
-            throw new IllegalStateException("app.tenancy.mode is multi, but the platform database settings are incomplete: "
+            throw new IllegalStateException("The platform database settings are incomplete: "
                     + String.join("; ", problems));
         }
         var platform = properties.getPlatform();

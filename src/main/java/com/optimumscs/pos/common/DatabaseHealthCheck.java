@@ -4,13 +4,11 @@ import com.optimumscs.pos.common.logging.JobContext;
 import com.optimumscs.pos.tenancy.PlatformDatabase;
 import jakarta.annotation.PreDestroy;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
 
 import java.time.Duration;
-import java.util.Optional;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -25,8 +23,8 @@ import java.util.concurrent.TimeoutException;
  * polling every few seconds cost at most one query per 5 seconds. A probe still hanging from an
  * earlier call is waited on rather than joined by a second one. Logs once when the answer changes.
  *
- * <p>T1-2: in multi-customer mode it probes the platform database (there is no customer here, and probing every
- * customer database on every poll would be costly); customer databases show in /health as their pools' state.
+ * <p>T1-2: it probes the platform database (there is no customer here, and probing every customer database on every
+ * poll would be costly); customer databases show in /health as their pools' state.
  */
 @Slf4j
 @Component
@@ -48,9 +46,8 @@ public class DatabaseHealthCheck {
     private volatile long lastCheckedNanos;
 
     @Autowired
-    public DatabaseHealthCheck(JdbcTemplate jdbcTemplate, ObjectProvider<PlatformDatabase> platformDatabase) {
-        this(Optional.ofNullable(platformDatabase.getIfAvailable()).map(PlatformDatabase::jdbc).orElse(jdbcTemplate),
-                TIMEOUT, CACHE_FOR);
+    public DatabaseHealthCheck(PlatformDatabase platformDatabase) {
+        this(platformDatabase.jdbc(), TIMEOUT, CACHE_FOR);
     }
 
     DatabaseHealthCheck(JdbcTemplate jdbcTemplate, Duration timeout, Duration cacheFor) {

@@ -8,23 +8,15 @@
     3. Creates any missing customer database: demo (empty; the migration command gives it every migration
        and the demo data) and testcustomer (T0-7: baseline, starter template, first admin, whose invite link is
        printed here only).
-    4. Starts the backend (single-customer mode, the database named by ACTIVE_CUSTOMER or -Customer), Caddy and the
-       frontend, and waits until the backend is healthy.
+    4. Starts the backend (every customer at its own address, https://<name>.pos.localhost), Caddy and the frontend,
+       and waits until the backend is healthy.
     5. Checks the address from this machine (hosts file and certificate) and says what to fix if it doesn't work.
     T1-1: between 3 and 4, the platform database (created if missing, migrated) and each customer's own database login,
     and every customer registered in it with its <name>.pos.localhost host and its secret names (idempotent).
-    T1-3: multi mode (the default) serves every customer at its own address; after 4, each served customer other than
-    demo gets its smoke account (smoke@<name>.test, SMOKE_PASSWORD) if it has none.
+    T1-3: after 4, each customer other than demo gets its smoke account (smoke@<name>.test, SMOKE_PASSWORD) if it has none.
     T1-4: each customer has two database logins (the backend's app login: read, write, execute; the migration login:
     db_owner). After registering them, MigrateCustomersCommand updates every customer's database, and the backend starts
     after it. A customer it couldn't update is reported here and answers 503 until fixed (docs/2026-11-26-customer-migrations.md).
-
-.PARAMETER Customer
-    Serve this customer's database for this run, instead of ACTIVE_CUSTOMER in stack.env.
-
-.PARAMETER TenancyMode
-    single or multi for this run, instead of TENANCY_MODE in stack.env (default multi). multi: every customer at its
-    own address; single: only the active customer (-Customer or ACTIVE_CUSTOMER), the others answer 503 at Caddy.
 
 .PARAMETER Frontend
     container | host | none, instead of FRONTEND_MODE in stack.env. host: run "npm run dev" in the frontend
@@ -32,20 +24,17 @@
 
 .EXAMPLE
     .\devstack\scripts\up.ps1
-    .\devstack\scripts\up.ps1 -Customer testcustomer -SkipBuild
+    .\devstack\scripts\up.ps1 -SkipBuild
 #>
 [CmdletBinding()]
 param(
-    [string] $Customer,
     [ValidateSet('', 'container', 'host', 'none')] [string] $Frontend = '',
-    [ValidateSet('', 'single', 'multi')] [string] $TenancyMode = '',
     [switch] $SkipBuild
 )
 . (Join-Path $PSScriptRoot '_common.ps1')
 
 $started = Get-Date
-$config = Get-StackConfig -Customer $Customer -FrontendMode $Frontend
-if ($TenancyMode) { $config.TenancyMode = $TenancyMode }
+$config = Get-StackConfig -FrontendMode $Frontend
 # T1-1: the platform and customer logins' secrets are checked before anything starts.
 Assert-PlatformSettings $config
 Assert-OfflineGrantKey $config
@@ -85,7 +74,7 @@ if ($config.FrontendMode -eq 'container') {
 if ($config.FrontendMode -eq 'host') { $frontendUpstream = 'host.docker.internal:3000' }
 if ($config.FrontendMode -eq 'none') { $frontendUpstream = 'no-frontend.invalid:3000' }
 Set-ComposeEnvironment $config $frontendUpstream
-Write-Ok "tenancy $($config.TenancyMode), serving $((Get-ServedCustomers $config) -join ', '), SQL $($config.SqlMode), frontend $($config.FrontendMode)"
+Write-Ok "serving $((Get-ManagedCustomers) -join ', '), SQL $($config.SqlMode), frontend $($config.FrontendMode)"
 
 if (-not $SkipBuild) {
     Write-Step 'Building the backend jar (mvnw package, tests skipped)'
@@ -109,15 +98,12 @@ Write-Ok 'answering'
 foreach ($name in Get-ManagedCustomers) {
     if (-not (Test-StackDatabase $config $name)) { Initialize-CustomerDatabase $config $name }
 }
-if (-not (Test-StackDatabase $config $config.ActiveCustomer)) {
-    throw "There is no database $($config.ActiveCustomer). Create it with devstack/scripts/new-customer.ps1 $($config.ActiveCustomer)."
-}
 Write-Ok "databases: $((Get-ManagedCustomers) -join ', ')"
 
 Write-Step "Platform database ($($config.PlatformDatabase)) and the customers' logins"
 Initialize-PlatformDatabase $config
 foreach ($name in Get-ManagedCustomers) { Register-StackCustomer $config $name }
-Write-Ok "registered: $((Get-ManagedCustomers) -join ', ') (tenancy $($config.TenancyMode))"
+Write-Ok "registered: $((Get-ManagedCustomers) -join ', ')"
 
 Write-Step 'Customer databases (MigrateCustomersCommand, before the backend starts)'
 $code = Invoke-MigrateCustomers $config
@@ -127,7 +113,7 @@ if ($code -eq 0) {
     Write-Problem "Not every customer database was updated (exit code $code, above). The stack starts; a customer that failed answers 503 until its cause is fixed and up.ps1 runs again."
 }
 
-Write-Step "Backend (serving $((Get-ServedCustomers $config) -join ', ')), gateway$(if ($config.FrontendMode -eq 'container') { ' and frontend' })"
+Write-Step "Backend (serving $((Get-ManagedCustomers) -join ', ')), gateway$(if ($config.FrontendMode -eq 'container') { ' and frontend' })"
 $services = @('backend', 'caddy')
 if ($config.FrontendMode -eq 'container') { $services += 'frontend' }
 # --build: the backend image picks up the jar just built. A customer switch changes the backend's settings, so compose recreates it.
@@ -136,9 +122,9 @@ Wait-BackendHealthy $config
 Write-Ok 'backend healthy'
 
 Write-Step 'From this machine'
-$url = Get-CustomerUrl $config $config.ActiveCustomer
+$url = Get-CustomerUrl $config $script:FullHistoryCustomer
 $reachable = $true
-foreach ($name in Get-ServedCustomers $config) {
+foreach ($name in Get-ManagedCustomers) {
     $customerUrl = Get-CustomerUrl $config $name
     try {
         $response = Invoke-WebRequest -Uri "$customerUrl/api/health" -UseBasicParsing -TimeoutSec 15
@@ -152,7 +138,7 @@ foreach ($name in Get-ServedCustomers $config) {
 
 Write-Step 'Smoke accounts'
 if ($reachable) {
-    foreach ($name in Get-ServedCustomers $config) { Initialize-SmokeAccount $config $name }
+    foreach ($name in Get-ManagedCustomers) { Initialize-SmokeAccount $config $name }
 } else {
     Write-Problem 'Skipped: a customer address is unreachable from this machine (above).'
 }

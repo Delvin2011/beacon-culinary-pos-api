@@ -8,8 +8,8 @@
     remembered (devstack/.state/customers.txt), so status.ps1 and reset.ps1 include it. T1-1: it gets its own database
     login (SECRET_<NAME>_DB_LOGIN and SECRET_<NAME>_DB_PASSWORD must be in stack.env) and is registered in the platform
     database with <name>.pos.localhost. T1-4: and its migration login (SECRET_<NAME>_DB_MIGRATION_LOGIN and
-    _DB_MIGRATION_PASSWORD); the customer migration command then records its schema version. Until T1-2 and T1-3, the
-    backend serves one database: switch to the new one with up.ps1 -Customer <name>.
+    _DB_MIGRATION_PASSWORD); the customer migration command then records its schema version. The
+    backend serves it at its own address within 30 s (the customer directory's refresh).
 
 .EXAMPLE
     .\devstack\scripts\new-customer.ps1 secondcafe
@@ -38,8 +38,8 @@ Initialize-PlatformDatabase $config
 Register-StackCustomer $config $Name
 $code = Invoke-MigrateCustomers $config @('--customer', $Name)
 if ($code -ne 0) { throw "The customer migration command failed for $Name (exit code $code, above)." }
-# T1-3: its smoke account, when the backend already serves it (multi mode; the directory sees it within 30 s).
-if ($config.TenancyMode -eq 'multi' -and (Test-BackendHealthy $config)) {
+# T1-3: its smoke account, when the backend is running (the directory sees the new customer within 30 s).
+if (Test-BackendHealthy $config) {
     $deadline = (Get-Date).AddSeconds(45)
     while ((Invoke-StackApi 'GET' "$(Get-CustomerUrl $config $Name)/api/health" $null).Status -ne 200 -and (Get-Date) -lt $deadline) { Start-Sleep -Seconds 3 }
     Initialize-SmokeAccount $config $Name
@@ -51,5 +51,4 @@ Write-Host ''
 Write-Host "Customer $Name is ready." -ForegroundColor Green
 Write-Host '  1. Add it to the hosts file (as administrator), on the 127.0.0.1 line:'
 Write-Host "       $Name.pos.localhost"
-Write-Host "  2. Serve it:  .\devstack\scripts\up.ps1 -Customer $Name   (or ACTIVE_CUSTOMER=$Name in stack.env)"
-Write-Host "  3. Open the invite link above at $(Get-CustomerUrl $config $Name) to set the first admin's password."
+Write-Host "  2. Open the invite link above at $(Get-CustomerUrl $config $Name) to set the first admin's password."

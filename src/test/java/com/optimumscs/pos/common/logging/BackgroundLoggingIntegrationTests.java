@@ -1,5 +1,6 @@
 package com.optimumscs.pos.common.logging;
 
+import com.optimumscs.pos.support.tenancy.SuiteCustomer;
 import ch.qos.logback.classic.Level;
 import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
@@ -82,7 +83,7 @@ class BackgroundLoggingIntegrationTests {
 
         assertThat(forJob("login-attempt-retention")).isNotEmpty().allSatisfy(event -> {
             assertThat(event.getMDCPropertyMap().get("runId")).matches("[0-9a-f]{8}");
-            assertThat(event.getMDCPropertyMap()).containsEntry("tenantId", "default");
+            assertThat(event.getMDCPropertyMap()).containsEntry("tenantId", SuiteCustomer.SLUG);
         });
         assertThat(MDC.getCopyOfContextMap()).isNullOrEmpty();
     }

@@ -5,7 +5,6 @@ import com.optimumscs.pos.tenancy.CustomerDirectory;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.DispatcherType;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -14,11 +13,10 @@ import org.springframework.core.Ordered;
 import java.util.List;
 
 /**
- * T1-3, multi mode only: registers {@link CustomerResolutionFilter} right after the request log filter
+ * T1-3: registers {@link CustomerResolutionFilter} right after the request log filter
  * (HIGHEST_PRECEDENCE + 10), so before Spring Security and every filter that reads a database.
  */
 @Configuration(proxyBeanMethods = false)
-@ConditionalOnProperty(name = "app.tenancy.mode", havingValue = "multi")
 public class CustomerResolutionConfig {
     static final int ORDER = Ordered.HIGHEST_PRECEDENCE + 11;
 

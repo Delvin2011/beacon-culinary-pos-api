@@ -11,7 +11,7 @@ import org.springframework.stereotype.Component;
  * and sessions past the refresh-token lifetime (EXPIRED). Until it runs, refresh and POS writes
  * already treat an idle session as ended (SessionService#requireActive), so the job only records it.
  * Switched off by pos.session.sweep-enabled=false (the test suite does, and calls the sweep itself).
- * T1-2: in multi-customer mode it runs once per ACTIVE customer, in that customer's database
+ * T1-2: it runs once per ACTIVE customer, in that customer's database
  * ({@link CustomerJobs}); a failure for one customer doesn't stop the others.
  */
 @Slf4j

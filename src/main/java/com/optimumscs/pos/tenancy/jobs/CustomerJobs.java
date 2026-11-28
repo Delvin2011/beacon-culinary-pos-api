@@ -5,7 +5,6 @@ import com.optimumscs.pos.common.logging.JobContext;
 import com.optimumscs.pos.tenancy.Customer;
 import com.optimumscs.pos.tenancy.CustomerDirectory;
 import com.optimumscs.pos.tenancy.CustomerStatus;
-import com.optimumscs.pos.tenancy.TenancyProperties;
 import com.optimumscs.pos.tenancy.context.CurrentCustomer;
 import com.optimumscs.pos.tenancy.context.CustomerContext;
 import com.optimumscs.pos.tenancy.routing.CustomerNotServedException;
@@ -29,10 +28,9 @@ import java.util.function.Consumer;
 import java.util.function.Predicate;
 
 /**
- * T1-2: background work that touches a customer database (docs/2026-11-24-routing-data-source.md). Single mode: the
- * work runs once, as before. Multi mode: once per ACTIVE customer, each inside that customer's context (its database,
- * and its slug as the log lines' tenantId), and a failure for one customer is logged with its slug and doesn't stop the
- * others.
+ * T1-2: background work that touches a customer database (docs/2026-11-24-routing-data-source.md): once per ACTIVE
+ * customer, each inside that customer's context (its database, and its slug as the log lines' tenantId), and a failure
+ * for one customer is logged with its slug and doesn't stop the others.
  *
  * <p>T1-6: a customer that can't be served now is skipped by every job: PROVISIONING, SUSPENDED or MIGRATION_FAILED
  * (seen in the directory, without connecting), or ACTIVE with a database behind the app's schema version (found by
@@ -44,33 +42,27 @@ import java.util.function.Predicate;
 public class CustomerJobs {
     private static final Logger log = LoggerFactory.getLogger(CustomerJobs.class);
 
-    private final boolean multi;
     private final ObjectProvider<CustomerDirectory> directory;
     private final ObjectProvider<DataSource> dataSource;
     /** T1-6: the customers the jobs skip now, by slug, with the reason (in memory: a restart logs the WARN once more). */
     private final ConcurrentHashMap<String, String> skipped = new ConcurrentHashMap<>();
     private final Clock clock;
     private final SiteLocale siteLocale;
-    /** T1-6: the local date each daily job last ran, by "job/slug" ("job" in single mode). In memory only. */
+    /** T1-6: the local date each daily job last ran, by "job/slug". In memory only. */
     private final ConcurrentHashMap<String, LocalDate> lastRun = new ConcurrentHashMap<>();
     /** T1-6: time zone values already reported as invalid ("slug=value"), so each is logged once. */
     private final Set<String> badZones = ConcurrentHashMap.newKeySet();
 
-    public CustomerJobs(TenancyProperties properties, ObjectProvider<CustomerDirectory> directory,
+    public CustomerJobs(ObjectProvider<CustomerDirectory> directory,
                         ObjectProvider<DataSource> dataSource, Clock clock, SiteLocale siteLocale) {
-        this.multi = properties.isMulti();
         this.directory = directory;
         this.dataSource = dataSource;
         this.clock = clock;
         this.siteLocale = siteLocale;
     }
 
-    /** Runs the job (named for the logs) once, or once per servable customer; returns how many runs failed. */
+    /** Runs the job (named for the logs) once per servable customer; returns how many runs failed. */
     public int forEachActiveCustomer(String jobName, Runnable work) {
-        if (!multi) {
-            JobContext.run(jobName, work);
-            return 0;
-        }
         return forEachServed(jobName, work, customer -> true, customer -> { });
     }
 
@@ -78,7 +70,7 @@ public class CustomerJobs {
      * T1-6: a daily job, called every minute by the job's own tick. Runs the work for each servable customer whose local
      * time has reached {@code time} plus its spread offset ({@link DailySchedule}) and that hasn't run it on that local
      * date. Local time: the customer's tenants.time_zone, or site.time-zone (a zone id that isn't valid is logged once
-     * and the default used). Single mode: once a day at {@code time} in site.time-zone. Returns how many runs failed.
+     * and the default used). Returns how many runs failed.
      *
      * <p>"Already ran today" is kept in memory: after a restart, a job whose time has passed runs once more that day
      * (late), and a day the app is down is missed. Every daily job must be harmless with both. A run is counted when it
@@ -87,14 +79,6 @@ public class CustomerJobs {
     public int daily(String jobName, LocalTime time, Runnable work) {
         DailySchedule.check(time);
         var now = clock.instant();
-        if (!multi) {
-            var date = DailySchedule.dueDate(now, time, siteLocale.zone(), 0, lastRun.get(jobName));
-            if (date != null) {
-                lastRun.put(jobName, date);
-                JobContext.run(jobName, work);
-            }
-            return 0;
-        }
         return forEachServed(jobName, work,
                 customer -> dueDate(jobName, customer, now, time) != null,
                 customer -> lastRun.put(jobName + "/" + customer.slug(), dueDate(jobName, customer, now, time)));

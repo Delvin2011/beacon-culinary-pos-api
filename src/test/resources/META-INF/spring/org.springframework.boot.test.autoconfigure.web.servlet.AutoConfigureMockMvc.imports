@@ -1,0 +1,2 @@
+# Cleanup slice: MockMvc requests default to the suite customer's address (SuiteCustomer.MockMvcHost).
+com.optimumscs.pos.support.tenancy.SuiteCustomer$MockMvcHost

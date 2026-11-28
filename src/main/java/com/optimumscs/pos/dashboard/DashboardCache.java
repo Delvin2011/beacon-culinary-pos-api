@@ -41,7 +41,7 @@ public class DashboardCache {
         if (!settings.cacheEnabled()) {
             return new Entry(clock.instant(), compute.get());
         }
-        // T1-2: the current customer is part of every key ("" in single mode), so one customer's figures are never
+        // T1-2: the current customer is part of every key, so one customer's figures are never
         // served to another.
         var customerKey = CustomerContext.scopeKey() + "|" + key;
         var now = clock.instant();

@@ -21,15 +21,11 @@ public class LoginProtectionTestDefaults implements EnvironmentPostProcessor {
     static final String INLINED_TEST_PROPERTIES = "Inlined Test Properties";
     static final String SOURCE_NAME = "loginProtectionTestDefaults";
 
-    /** Adds the T0-7 setting (Map.of takes at most ten pairs). */
+    /** Adds the settings beyond the ten pairs Map.of takes. */
     private static Map<String, Object> withT07Defaults(Map<String, Object> values) {
         var all = new java.util.HashMap<>(values);
-        // T0-7: the suite's databases have full history; a local .env can't add the baseline location.
-        all.put("app.flyway.include-baseline", "false");
         // T1-L0: no SSE keepalive in the suite, so stream content is exact; SseKeepaliveIntegrationTests turns it on.
         all.put("app.sse.keepalive-interval", "0");
-        // T1-1: the suite runs single-customer, whatever a local .env says; TenancyModeIntegrationTests starts multi.
-        all.put("app.tenancy.mode", "single");
         // T1-6: the retention job's minute tick is off: it would purge on real time while tests insert old attempts;
         // tests run it themselves (purgeWhenDue) with the clock set.
         all.put("security.login-protection.retention-enabled", "false");

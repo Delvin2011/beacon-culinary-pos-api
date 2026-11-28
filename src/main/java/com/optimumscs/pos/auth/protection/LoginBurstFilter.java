@@ -83,7 +83,7 @@ public class LoginBurstFilter extends OncePerRequestFilter {
         try {
             clientIp = clientIpResolver.resolve(request.getRemoteAddr(), request.getHeader("X-Forwarded-For"));
             var ip = clientIp == null ? "unknown" : clientIp;
-            // T1-3: per customer and IP ("" is the customer in single mode), so customers never share a limit.
+            // T1-3: per customer and IP, so customers never share a limit.
             var key = CustomerContext.scopeKey() + "|" + ip;
             var client = buckets.get(key, k -> new ClientBucket(newBucket(), new AtomicLong(Long.MIN_VALUE)));
             var probe = client.bucket().tryConsumeAndReturnRemaining(1);

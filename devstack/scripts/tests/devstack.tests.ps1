@@ -25,7 +25,7 @@ function Write-StackEnv([string[]] $Lines) {
 
 # Made-up values: these never reach a database.
 $validEnv = @(
-    '# comment', 'ACTIVE_CUSTOMER=', 'SQL_MODE=', "SQL_PASSWORD='Test-only-1'",
+    '# comment', 'SQL_MODE=', "SQL_PASSWORD='Test-only-1'",
     ('JWT_SECRET=' + ('t' * 40)), 'HTTPS_PORT=', 'FRONTEND_REPO=', 'SMOKE_EMAIL=', '  # indented comment')
 
 # Stand-ins: docker records its arguments and succeeds; Read-Host answers what the case sets.
@@ -54,13 +54,12 @@ try {
     }
 
     $config = Get-StackConfig
-    Assert-Case 'defaults' ($config.ActiveCustomer -eq 'demo' -and $config.SqlMode -eq 'container' -and
+    Assert-Case 'defaults' ($config.SqlMode -eq 'container' -and
         $config.SqlUser -eq 'sa' -and $config.SqlHostPort -eq 14333 -and $config.HttpsPort -eq 443 -and
         $config.PortSuffix -eq '' -and $config.FrontendMode -eq 'container' -and $config.StackName -eq 'pos-devstack') 'unexpected defaults'
     Assert-Case 'quotes removed, value kept' ($config.SqlPassword -eq 'Test-only-1') 'quoted value not read'
     Assert-Case 'frontend repository defaults to the sibling folder' ($config.FrontendRepo -eq
         (Join-Path (Split-Path -Parent (Split-Path -Parent $work)) 'beacon-culinary-pos-front-end')) $config.FrontendRepo
-    Assert-Case '-Customer overrides ACTIVE_CUSTOMER' ((Get-StackConfig -Customer 'testcustomer').ActiveCustomer -eq 'testcustomer') 'not overridden'
 
     Write-StackEnv ($validEnv + 'HTTPS_PORT=8443')
     $config = Get-StackConfig
@@ -73,7 +72,6 @@ try {
         'short JWT secret'         = @("SQL_PASSWORD=Test-only-1", 'JWT_SECRET=short')
         'unknown SQL mode'         = @("SQL_PASSWORD=Test-only-1", ('JWT_SECRET=' + ('t' * 40)), 'SQL_MODE=cloud')
         'container mode needs sa'  = @("SQL_PASSWORD=Test-only-1", ('JWT_SECRET=' + ('t' * 40)), 'SQL_USER=app')
-        'bad active customer'      = @("SQL_PASSWORD=Test-only-1", ('JWT_SECRET=' + ('t' * 40)), 'ACTIVE_CUSTOMER=Beacon-Culinary')
         'unknown frontend mode'    = @("SQL_PASSWORD=Test-only-1", ('JWT_SECRET=' + ('t' * 40)), 'FRONTEND_MODE=static')
     }
     foreach ($case in $refusals.Keys) {
@@ -146,13 +144,9 @@ try {
     Write-StackEnv ($validEnv + 'PLATFORM_DATABASE=Pos-Platform')
     $refused = $false; try { $null = Get-StackConfig } catch { $refused = $_.Exception.Message -like 'PLATFORM_DATABASE must*' }
     Assert-Case 'a bad platform database name is refused' $refused 'accepted'
-    Write-StackEnv ($validEnv + 'TENANCY_MODE=both')
-    $refused = $false; try { $null = Get-StackConfig } catch { $refused = $_.Exception.Message -like 'TENANCY_MODE must*' }
-    Assert-Case 'an unknown tenancy mode is refused' $refused 'accepted'
     Write-StackEnv $validEnv
     $config = Get-StackConfig
-    Assert-Case 'tenancy defaults to multi (T1-3) and the platform database to pos_platform' ($config.TenancyMode -eq 'multi' -and
-        $config.PlatformDatabase -eq 'pos_platform') "$($config.TenancyMode) $($config.PlatformDatabase)"
+    Assert-Case 'the platform database defaults to pos_platform' ($config.PlatformDatabase -eq 'pos_platform') $config.PlatformDatabase
 
     # The login's password goes to sqlcmd as an environment variable named on the docker command line, never as a value.
     $global:DevstackDockerCalls.Clear()

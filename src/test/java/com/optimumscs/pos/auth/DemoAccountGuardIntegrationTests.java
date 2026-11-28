@@ -7,6 +7,7 @@ import com.optimumscs.pos.auth.invite.UserInviteStore;
 import com.optimumscs.pos.auth.protection.LoginOutcome;
 import com.optimumscs.pos.common.UtcTimestamps;
 import com.optimumscs.pos.support.TestStaffCleanup;
+import com.optimumscs.pos.tenancy.context.CustomerContext;
 import com.optimumscs.pos.users.UserRepository;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.http.Cookie;
@@ -21,6 +22,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.ConnectionCallback;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.web.servlet.MockMvc;
@@ -174,8 +176,16 @@ class DemoAccountGuardIntegrationTests {
     }
 
     @Test
-    void startupReportsTheActiveDemoAccounts(CapturedOutput output) {
-        guard.reportAtStartup();
+    void aCustomersFirstConnectionReportsItsActiveDemoAccounts(CapturedOutput output) {
+        // Cleanup slice: reported per customer, on its pool's first connection (there is no customer at start-up).
+        jdbc.execute((ConnectionCallback<Void>) connection -> {
+            try {
+                guard.onFirstConnection(CustomerContext.require(), connection);
+            } catch (Exception e) {
+                throw new IllegalStateException(e);
+            }
+            return null;
+        });
         var active = jdbc.queryForObject("SELECT COUNT(*) FROM [users] WHERE [is_demo] = 1 AND [active] = 1", Long.class);
         if (active > 0) {
             assertThat(output.getAll()).contains("LOGIN_PROTECTION_ALERT type=DEMO_ACCOUNTS_ACTIVE count=" + active + " guard=on");

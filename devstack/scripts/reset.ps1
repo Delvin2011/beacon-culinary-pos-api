@@ -90,7 +90,7 @@ Invoke-Compose start backend
 Wait-BackendHealthy $config
 
 # T1-3: the reset customers' smoke accounts (their databases are new).
-$served = @(Get-ServedCustomers $config)
+$served = @(Get-ManagedCustomers)
 foreach ($name in $targets) {
     if ($served -contains $name) { Initialize-SmokeAccount $config $name }
 }

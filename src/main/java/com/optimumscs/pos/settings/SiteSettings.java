@@ -184,7 +184,7 @@ public class SiteSettings {
     }
 
     private Snapshot current() {
-        // T1-2: one snapshot per customer (CustomerContext.scopeKey(); "" in single mode), each loaded under its own
+        // T1-2: one snapshot per customer (CustomerContext.scopeKey()), each loaded under its own
         // lock, so one customer's slow database doesn't hold up another's reads.
         var key = CustomerContext.scopeKey();
         var now = clock.instant();

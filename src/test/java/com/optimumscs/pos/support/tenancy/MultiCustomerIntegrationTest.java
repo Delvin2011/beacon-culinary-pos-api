@@ -17,7 +17,7 @@ import org.springframework.test.context.ContextConfiguration;
  * {@code mvnw test -Dgroups=cross-customer} and as check-all's "cross-customer tests" step. A multi-mode test that
  * doesn't extend this class carries the tag itself. docs/2026-11-27-cross-customer-tests.md
  */
-@SpringBootTest(properties = {"app.tenancy.mode=multi", "pos.session.sweep-enabled=false",
+@SpringBootTest(properties = {"pos.session.sweep-enabled=false",
         // T1-3: attempts are recorded (login protection observes, never blocks), and a status change reaches the
         // customer filter within 3 s. T1-4: a customer found behind is checked again after 2 s.
         "security.login-protection.mode=monitor", "app.tenancy.directory-cache-ttl=3s",

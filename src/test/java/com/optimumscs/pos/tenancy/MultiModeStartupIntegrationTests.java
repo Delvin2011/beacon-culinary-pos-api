@@ -2,6 +2,7 @@ package com.optimumscs.pos.tenancy;
 
 import com.optimumscs.pos.PosApiApplication;
 import com.optimumscs.pos.support.baseline.ThrowawayDatabase;
+import com.optimumscs.pos.support.tenancy.MultiCustomerIntegrationTest;
 import com.optimumscs.pos.tenancy.context.CurrentCustomer;
 import com.optimumscs.pos.tenancy.context.CustomerContext;
 import com.optimumscs.pos.tenancy.context.NoCurrentCustomerException;
@@ -10,6 +11,7 @@ import com.optimumscs.pos.tenancy.routing.CustomerRoutingDataSource;
 import jakarta.persistence.EntityManagerFactory;
 import org.hibernate.engine.spi.SessionFactoryImplementor;
 import org.junit.jupiter.api.Assumptions;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -40,6 +42,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.NONE)
 @ExtendWith(OutputCaptureExtension.class)
+@Tag(MultiCustomerIntegrationTest.TAG) // two customers of its own, and no current customer: the cross-customer suite
 class MultiModeStartupIntegrationTests {
     /** Never a real password: only recognisable in captured output. */
     private static final String SECRET_SENTINEL = "Sentinel-Secret-91b2";
@@ -69,8 +72,7 @@ class MultiModeStartupIntegrationTests {
                 var dialect = app.getBean(EntityManagerFactory.class).unwrap(SessionFactoryImplementor.class)
                         .getJdbcServices().getDialect();
                 assertThat(dialect.getVersion().getMajor()).as("the configured version, not one read from a database").isEqualTo(12);
-                assertThat(output.getAll()).contains("tenancy multi: customer database migrations are not run at start-up")
-                        .contains("tenancy multi: customer directory loaded, 2 customer(s), 2 active");
+                assertThat(output.getAll()).contains("tenancy multi: customer directory loaded, 2 customer(s), 2 active");
 
                 // No customer: the specific error, and no pool made.
                 var jdbc = app.getBean(JdbcTemplate.class);
@@ -113,7 +115,6 @@ class MultiModeStartupIntegrationTests {
 
     private ConfigurableApplicationContext start(ThrowawayDatabase platform) {
         var values = new HashMap<String, Object>(Map.of(
-                "app.tenancy.mode", "multi",
                 "app.tenancy.platform.url", platform.url(),
                 "app.tenancy.platform.username", platform.username(),
                 "app.tenancy.platform.password", platform.password(),

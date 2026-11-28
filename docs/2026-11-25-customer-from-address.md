@@ -1,14 +1,14 @@
 # The customer from the address (T1-3)
 
-In **multi-customer mode**, every request's customer comes from the address it was sent to,
+Every request's customer comes from the address it was sent to,
 `https://<customer>.pos.localhost` locally and `https://<customer>.pos.optimumscs.com` in Azure. It is worked out
 before anything else touches a database. T1-2's routing data source then sends every database access to that
-customer's own database (`docs/2026-11-24-routing-data-source.md`). **Single mode** (one database,
-`spring.datasource.*`) is unchanged.
+customer's own database (`docs/2026-11-24-routing-data-source.md`). That is the only way the backend runs: single-customer
+mode was removed on 2026-11-27 (section 5).
 
 ## 1. How a request's customer is found
 
-`tenancy/web/CustomerResolutionFilter` (multi mode only) does this, in order:
+`tenancy/web/CustomerResolutionFilter` does this, in order:
 
 1. **Which host:** `X-Forwarded-Host` when the request comes from a trusted proxy (`security.login-protection.trusted-proxies`,
    the same list and the same code as the request log's `host=`, `RequestContextFilter.rawHost`), otherwise the
@@ -63,22 +63,24 @@ exist.
 | Order | Filter | Reads a database? |
 |---|---|---|
 | HIGHEST_PRECEDENCE + 10 | `RequestContextFilter` (request id, request log line) | no |
-| HIGHEST_PRECEDENCE + 11 | **`CustomerResolutionFilter`** (multi mode) | the directory only (memory) |
+| HIGHEST_PRECEDENCE + 11 | **`CustomerResolutionFilter`** | the directory only (memory) |
 | -100 (Spring Security) | the sign-in burst limit, device resolution (the `deviceToken` cookie), the JWT filter and sessions | yes: the current customer's |
 
 Device resolution, login protection, the burst limit (now keyed per customer and IP), sessions and the streams all
 run after the customer is set. Tests: `CustomerFilterOrderIntegrationTests`.
 
-## 5. Single and multi mode
+## 5. Single-customer mode removed (2026-11-27)
 
-| | Single (`app.tenancy.mode=single`) | Multi (`multi`) |
-|---|---|---|
-| Customer filter | not registered | registered |
-| `tenantId` | `default` | the customer's slug |
-| `/health` | the one database | platform health at the backend's own addresses; the customer's database at its address |
-| The local stack | `up.ps1 -TenancyMode single`: `ACTIVE_CUSTOMER` only; Caddy answers 503 for other addresses | **the default**: every customer at its own address |
+Until 2026-11-27 the backend could also run as one customer (`app.tenancy.mode=single`: one database from
+`spring.datasource.*`, Spring Boot's Flyway at start-up, no customer filter). It was removed because every environment
+from T1 on is multi-customer, one address per customer, and two ways of running meant two sets of behaviour to test
+and keep safe: tokens without a customer, invite links and business names with no customer directory, a test suite
+that mostly ran the mode production would not. Now there is one code path, and the whole test suite runs it (the
+suite's own database is a registered customer, `SuiteCustomer`). The old single-customer deployment runs from `main`,
+which doesn't get this change until the Azure release pipeline (T1-0e) takes over.
 
-## 6. Sign-in when the database fails (both modes)
+
+## 6. Sign-in when the database fails
 
 - **Before:** `POST /auth/login` answered **401** and logged nothing, because Spring Security wraps a database
   failure in `InternalAuthenticationServiceException`, which counts as "unauthorised". The failure was also recorded
@@ -95,7 +97,7 @@ run after the customer is set. Tests: `CustomerFilterOrderIntegrationTests`.
 ## 7. Tokens are bound to their customer (T1-5)
 
 Since T1-5, a token carries the customer it was issued at and is refused at any other with 401 `TENANT_MISMATCH`
-(`docs/2026-11-25-customer-bound-credentials.md`). T1-3's start-up warning is gone. Multi mode is fit to leave the local
+(`docs/2026-11-25-customer-bound-credentials.md`). T1-3's start-up warning is gone. The backend is fit to leave the local
 machine, subject to Stage A (Front Door, Key Vault).
 
 ## 8. Front Door (T1-0c)
@@ -115,8 +117,7 @@ trusted proxy. T1-0c must set the following:
 
 ## 9. The local stack
 
-- **Mode:** multi is the default (`TENANCY_MODE`), and `up.ps1 -TenancyMode single` still works.
-- **Caddy:** its single-mode 503 guard matches nothing in multi mode.
+- **Every customer** at its own address; Caddy serves every `*.pos.localhost`.
 - **Invite links:** T1-7: on the customer's primary host, `https://<name>.pos.localhost/invite#t=...` (section 11).
   With an HTTPS port other than 443 the link has no port; open it with the port added.
 - **Smoke accounts:** each customer other than demo has `smoke@<name>.test` with `SMOKE_PASSWORD`.
@@ -132,7 +133,7 @@ trusted proxy. T1-0c must set the following:
     for by id at testcustomer is never its own (docs/2026-11-27-cross-customer-tests.md);
   - `nobody.pos.localhost` (a forged Host through Caddy) answers 404 with an empty body on `/api/health` and
     `/api/public/board/today`.
-- **`status.ps1`** shows the mode and, in multi mode, the customers whose pools are open.
+- **`status.ps1`** shows the customers whose pools are open.
 - **`check-all.ps1`:**
   - stops the stack's containers before the backend tests, so the machine doesn't run out of memory; `stack up`
     starts them again;
@@ -148,7 +149,7 @@ trusted proxy. T1-0c must set the following:
 | `SuspendAndRecoverIntegrationTests` (1) | `TenantRegisterCommand suspend` gives 503 `CUSTOMER_SUSPENDED` within the refresh time, `activate` gives 200; the other customer unaffected |
 | `CustomerFilterOrderIntegrationTests` (4) | A till cookie from alpha unknown at bravo; attempts and sessions in the customer's own database; a stream at alpha never gets bravo's events |
 | `MultiCustomerOfflineSyncIntegrationTests` (2) | A full offline sale (grant, snapshot) lands only at its customer; the same sale at bravo is bravo's own; alpha's grant means nothing at bravo |
-| `SignInUnavailableIntegrationTests` (3, single mode) | 503 `DATABASE_UNAVAILABLE`, an ERROR line with the request id, nothing recorded, no lockout or burst; wrong password and PIN unchanged |
+| `SignInUnavailableIntegrationTests` (3) | 503 `DATABASE_UNAVAILABLE`, an ERROR line with the request id, nothing recorded, no lockout or burst; wrong password and PIN unchanged |
 | `MultiModeStartupIntegrationTests` (updated) | The backend's own address serves `/health` only; the start-up WARN |
 | `CustomerBrandingIntegrationTests` (2, T1-7) | Two customers, two names (one from its receipt settings, one from the customer directory), no sign-in, `logoUrl` null, the cache header; suspended, unavailable and unknown answer as in section 2 |
 | `CustomerLinksIntegrationTests` (1, T1-7) | An invite issued at alpha links to `https://alpha.pos.localhost`, at bravo to `https://bravo.pos.localhost` |
@@ -171,7 +172,7 @@ on 2026-11-27: `com.optimumscs.pos`, `PosApiApplication`, `COM_OPTIMUMSCS_POS`.)
 - **`name`** (`BusinessName`, the same name the X, Z and Cashier readings print):
   1. the customer's own receipt settings' `businessName` (`receipt_settings.business_name`, set in `/admin/receipt-settings`);
   2. while that's empty, its name in the customer directory (`tenants.display_name`, given at `register --name`);
-  3. otherwise `""`. In single mode there is no directory, so it's the receipt settings' name or `""`.
+  3. otherwise `""`.
 
   Browsers and caches may keep an answer for 5 minutes (the cache header), so a saved change can take that long to
   show; a directory change also waits for the directory's 30 s snapshot.
@@ -183,8 +184,8 @@ on 2026-11-27: `com.optimumscs.pos`, `PosApiApplication`, `COM_OPTIMUMSCS_POS`.)
 
 **Links** (`InviteLinks`): `https://<the customer's primary host>/invite#t=<token>`, the primary host from the
 customer directory (`tenant_hosts.is_primary`; change it with `add-host --primary`). The staff screen's
-`issuedInvite.link` is this link. In single mode there is no customer directory, so `link` is `null` and the frontend
-builds the link from its own address. `app.public-base-url` (`APP_PUBLIC_BASE_URL`) is gone; `FirstAdminCommand`
+`issuedInvite.link` is this link. With no primary host, `link` is `null` and the frontend builds the link from its own
+address. `app.public-base-url` (`APP_PUBLIC_BASE_URL`) is gone; `FirstAdminCommand`
 takes `--base-url`, or prints the bare token without it. Invite links are the only links built from settings; the
 `Location` headers of new orders and shifts are built from the request itself, so they are already on the
 customer's address.

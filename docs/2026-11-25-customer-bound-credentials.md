@@ -1,7 +1,7 @@
 # Customer-bound credentials (T1-5)
 
-In multi-customer mode, every credential the backend issues is accepted only at the customer it was issued at. A
-credential from customer A presented at customer B is refused. **Single mode is unchanged.**
+Every credential the backend issues is accepted only at the customer it was issued at. A
+credential from customer A presented at customer B is refused.
 
 ## 1. The credentials, and how each is bound
 
@@ -17,11 +17,11 @@ credential from customer A presented at customer B is refused. **Single mode is 
 
 ## 2. The `tid` claim
 
-- **In multi mode**, every access and refresh token issued at a customer carries that customer's id as `tid`
+- Every access and refresh token issued at a customer carries that customer's id as `tid`
   (`auth/TenantBinding`, added in `JwtService`).
 - **The rule:** a token is accepted only when its `tid` is the id of the customer the request's address belongs to.
-  A token **without** `tid` is refused in multi mode: tokens from before T1-5 sign in again once.
-- **In single mode** there is no current customer: no claim is added and nothing is checked, as before.
+  A token **without** `tid`, or presented with no current customer, is refused: tokens from before T1-5 sign in
+  again once.
 - **One signing key for every customer**, from configuration (`JWT_SECRET`; Key Vault in T1-0b). The claim does the
   separation, so there are no per-customer keys.
 
@@ -76,5 +76,4 @@ access token has no `tid`, so its calls answer 401 `TENANT_MISMATCH`.
 | `MultiCustomerOfflineSyncIntegrationTests` (T1-3) | A grant from alpha creates nothing at bravo; synced at alpha it's accepted |
 | `MultiCustomerIsolationIntegrationTests` (T1-2) | A manager authorisation token from alpha is refused at bravo |
 | `RefreshCookiesTest`, `AuthLogoutIntegrationTests`, `DeviceCookiesTest` | `SameSite=Lax`, no Domain on either cookie |
-| The full suite (single mode) | Tokens without a customer work as before |
 | `smoke.ps1` (multi) | `SameSite=Lax` and refresh through Caddy at both customers; demo's token at testcustomer gets 401 `TENANT_MISMATCH` |
