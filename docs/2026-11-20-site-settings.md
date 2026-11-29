@@ -72,7 +72,6 @@ as for till management.
 | `site.time-zone`, `site.currency-code`, `site.currency-symbol` | Platform | Locale (T0-2); the SQL report views assume SAST, so the zone can't vary per customer yet |
 | `pos.require-client-order-id`, `pos.session.sweep-enabled`, job switches | Platform | Rollout and job switches |
 | `reports.export.max-rows`, `dashboard.cache.enabled` | Platform | Protect the server |
-| `app.flyway.include-baseline` | Platform | Flyway also reads `db/baseline`, for databases built from the T0-7 baseline (env `APP_FLYWAY_INCLUDEBASELINE`; on in the prod profile) |
 | `security.demo-accounts.block-sign-in` | Platform | Refuses the seeded demo accounts; always on under the prod profile (T0-6a) |
 
 T1-7 removed two platform settings: `app.public-base-url` (invite links are on the customer's primary host) and
@@ -85,7 +84,7 @@ here; see analysis A.1.
 
 ## 4. How a value is read
 
-Code: `src/main/java/com/beaconculinary/api/settings/`.
+Code: `src/main/java/com/optimumscs/pos/settings/`.
 
 | Class | Role |
 |---|---|

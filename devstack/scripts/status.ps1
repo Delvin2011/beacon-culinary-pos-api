@@ -24,7 +24,7 @@ $problems = 0
 
 Write-Step "Containers ($($config.StackName))"
 & docker ps -a --filter "label=com.docker.compose.project=$($config.StackName)" --format 'table {{.Names}}\t{{.Status}}\t{{.Ports}}'
-Write-Host "   Tenancy: $($config.TenancyMode)   Serving: $((Get-ServedCustomers $config) -join ', ')   SQL: $($config.SqlMode)   Frontend: $($config.FrontendMode)"
+Write-Host "   Serving: $((Get-ManagedCustomers) -join ', ')   SQL: $($config.SqlMode)   Frontend: $($config.FrontendMode)"
 
 Write-Step 'Customer databases'
 $sqlUp = $true
@@ -63,7 +63,6 @@ if ($sqlUp) {
             if (-not ($registered | Where-Object Slug -eq $name)) { Write-Problem "$name : not registered (up.ps1 registers it)"; $problems++ }
         }
     }
-    Write-Host "   Tenancy mode: $($config.TenancyMode)"
 }
 
 if ($Snapshot -and $states.Count -gt 0) {
@@ -102,16 +101,14 @@ if (-not $caddyRunning) {
     Write-Problem 'The gateway is not running (up.ps1).'; $problems++
 } elseif (Test-BackendHealthy $config) {
     Write-Ok 'backend /health UP (inside the stack)'
-    if ($config.TenancyMode -eq 'multi') {
-        # T1-3: which customers the backend has served: its customer pools, from its own log lines (/health names none).
-        $open = [ordered]@{}
-        foreach ($line in Invoke-Docker @('logs', "$($config.StackName)-backend-1")) {
-            $m = [regex]::Match($line, 'tenancy: customer ([a-z0-9-]+) pool (opened|closed)')
-            if ($m.Success) { $open[$m.Groups[1].Value] = ($m.Groups[2].Value -eq 'opened') }
-        }
-        $served = @($open.Keys | Where-Object { $open[$_] })
-        Write-Host "   Customers served since the backend started (pools open): $(if ($served.Count) { $served -join ', ' } else { 'none yet' })"
+    # T1-3: which customers the backend has served: its customer pools, from its own log lines (/health names none).
+    $open = [ordered]@{}
+    foreach ($line in Invoke-Docker @('logs', "$($config.StackName)-backend-1")) {
+        $m = [regex]::Match($line, 'tenancy: customer ([a-z0-9-]+) pool (opened|closed)')
+        if ($m.Success) { $open[$m.Groups[1].Value] = ($m.Groups[2].Value -eq 'opened') }
     }
+    $served = @($open.Keys | Where-Object { $open[$_] })
+    Write-Host "   Customers served since the backend started (pools open): $(if ($served.Count) { $served -join ', ' } else { 'none yet' })"
 } else {
     Write-Problem "backend not healthy: docker compose -p $($config.StackName) logs backend"; $problems++
 }
@@ -135,7 +132,7 @@ if ($roots.Count -eq 0) {
     Write-Ok "Caddy root trusted ($($roots.Count) in the Windows store; remove old ones after down.ps1 -Volumes)"
 }
 if ($caddyRunning) {
-    foreach ($name in Get-ServedCustomers $config) {
+    foreach ($name in Get-ManagedCustomers) {
         $url = Get-CustomerUrl $config $name
         try {
             $response = Invoke-WebRequest -Uri "$url/api/health" -UseBasicParsing -TimeoutSec 15

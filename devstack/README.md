@@ -2,7 +2,7 @@
 
 The production layout on one Windows machine: a gateway (Caddy, standing in for Front Door) on
 `https://<customer>.pos.localhost`, the backend from this repository, the frontend from its repository, and SQL Server
-with two customer databases (`beaconculinary` with the demo data, `testcustomer` built the T0-7 way).
+with two customer databases (`demo` with the demo data, `testcustomer` built the T0-7 way).
 
 Everything (what to install, first-time set-up, daily use, troubleshooting, how each part maps to Azure) is in
 [docs/2026-11-23-local-stack.md](../docs/2026-11-23-local-stack.md).

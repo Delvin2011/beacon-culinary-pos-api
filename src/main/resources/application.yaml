@@ -5,11 +5,6 @@ spring:
     secret: ${JWT_SECRET}
     accessTokenExpiration: 900 # 15m
     refreshTokenExpiration: 604800 # 7d
-  datasource:
-    url: ${SPRING_DATASOURCE_URL}
-    username: ${SPRING_DATASOURCE_USERNAME}
-    password: ${SPRING_DATASOURCE_PASSWORD}
-    driver-class-name: com.microsoft.sqlserver.jdbc.SQLServerDriver
   jpa:
     open-in-view: false
     hibernate:
@@ -17,14 +12,11 @@ spring:
     properties:
       hibernate:
         dialect: org.hibernate.dialect.SQLServerDialect
+  # The data source is the customer routing data source (MultiCustomerDataConfig): each customer's own database,
+  # its address and login from the platform database. Customer databases are updated by the operator's migration
+  # command (MigrateCustomersCommand) before the app starts, never by Spring Boot at start-up.
   flyway:
-    enabled: true
-    # T0-7: db/baseline (the B116 baseline for new customer databases) is added by app.flyway.include-baseline
-    # (below; on in the prod profile), so an empty dev or test database still replays every migration.
-    locations: classpath:db/migration
-    # T0-7: off, so a database that has tables but no migration history fails loudly instead of being marked
-    # as migrated (docs/2026-11-22-new-customer-database.md).
-    baseline-on-migrate: false
+    enabled: false
 
 server:
   port: ${SERVER_PORT:8080}
@@ -36,11 +28,11 @@ cookie:
   path-prefix: ${COOKIE_PATHPREFIX:}
 
 # T0-1 logging (docs/2026-11-19-logging.md). Text on the console here and in dev; JSON lines in prod.
-# Change a level by environment variable, e.g. LOGGING_LEVEL_COM_BEACONCULINARY_API_DEVICES=DEBUG.
+# Change a level by environment variable, e.g. LOGGING_LEVEL_COM_OPTIMUMSCS_POS_DEVICES=DEBUG.
 logging:
   level:
     root: INFO
-    com.beaconculinary: INFO
+    com.optimumscs.pos: INFO
   pattern:
     # Adds the request id (or the job name) and user id to each text line.
     level: "%5p [%X{requestId:-}%X{jobName:-}] [%X{userId:-}]"
@@ -55,8 +47,10 @@ springdoc:
     path: /v3/api-docs
 
 cors:
-  # Browser origins allowed to call the API: exact addresses or patterns (T1-3), e.g. https://*.pos.optimumscs.com.
-  allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:3000}
+  # Every customer's address, as a pattern (T1-3), e.g. https://*.pos.optimumscs.com. The app and the API share one
+  # address, but the browser sends its Origin on a POST even on its own site, and behind the gateway the backend sees
+  # itself as another address, so it treats the request as cross-origin: an address not covered gets 403. Required.
+  allowed-origins: ${CORS_ALLOWED_ORIGINS}
 
 # T0-2 site locale: business time zone and currency (docs/2026-11-19-site-locale.md). Checked at
 # startup. The SQL report views assume South Africa Standard Time, so the zone must be one that
@@ -104,23 +98,16 @@ vat:
 # T1-7: a customer's name is in its own receipt settings, else its name in the customer directory; there is no
 # platform-wide business name (app.business.name is gone).
 app:
-  # T0-7: true adds classpath:db/baseline to Flyway's locations (FlywayBaselineLocation): an empty database
-  # starts from the B116 baseline without demo data, and a database built from it validates. Off here, so an
-  # empty dev or test database replays every migration; on in the prod profile. Needs Flyway enabled (the dev
-  # profile turns it off). docs/2026-11-22-new-customer-database.md
-  flyway:
-    include-baseline: ${APP_FLYWAY_INCLUDEBASELINE:false}
   # T1-L0 follow-up: every open SSE stream (kitchen, bar, board) gets a comment, ":keepalive", at this interval, so a
   # gateway that closes idle connections keeps quiet screens connected: Azure Front Door closes them after about 4
   # minutes. A duration (25s); 0 turns it off. Clients ignore comments; it is not activity (SseKeepalive).
   sse:
     keepalive-interval: ${APP_SSE_KEEPALIVEINTERVAL:25s}
-  # T1-1: single (default; one customer database, no platform database) or multi (the platform database is required
-  # and migrated at startup; T1-2: every database access then goes to the current customer's own database). The
-  # platform database has its own small pool and its own credentials; its URL must not carry a user or password.
+  # T1-1: the platform database (the customer directory), required and migrated at startup; T1-2: every database
+  # access goes to the current customer's own database. The platform database has its own small pool and its own
+  # credentials; its URL must not carry a user or password.
   # docs/2026-11-24-platform-database.md, docs/2026-11-24-routing-data-source.md
   tenancy:
-    mode: ${APP_TENANCY_MODE:single}
     platform:
       url: ${APP_TENANCY_PLATFORM_URL:}
       username: ${APP_TENANCY_PLATFORM_USERNAME:}
@@ -128,9 +115,9 @@ app:
       pool-size: ${APP_TENANCY_PLATFORM_POOLSIZE:3}
     # How long the customer directory's snapshot is used before it is read again (a duration).
     directory-cache-ttl: ${APP_TENANCY_DIRECTORYCACHETTL:30s}
-    # T1-2, multi mode only: each customer database's own small pool, made on its first use and closed after
+    # T1-2: each customer database's own small pool, made on its first use and closed after
     # evict-after unused (minimum idle 0), and the SQL Server major version Hibernate assumes (it reads no database
-    # metadata at start-up in multi mode; 12 is what Azure SQL Database reports).
+    # metadata at start-up; 12 is what Azure SQL Database reports).
     customer-pool:
       maximum-size: ${APP_TENANCY_CUSTOMERPOOL_MAXIMUMSIZE:5}
       idle-timeout: ${APP_TENANCY_CUSTOMERPOOL_IDLETIMEOUT:5m}

@@ -1,7 +1,7 @@
 <component name="ProjectRunConfigurationManager">
   <configuration default="false" name="Application" type="SpringBootApplicationConfigurationType" factoryName="Spring Boot">
-    <module name="beacon-culinary-api" />
-    <option name="SPRING_BOOT_MAIN_CLASS" value="com.beaconculinary.api.BeaconCulinaryApiApplication" />
+    <module name="pos-api" />
+    <option name="SPRING_BOOT_MAIN_CLASS" value="com.optimumscs.pos.PosApiApplication" />
     <method v="2">
       <option name="Make" enabled="true" />
     </method>

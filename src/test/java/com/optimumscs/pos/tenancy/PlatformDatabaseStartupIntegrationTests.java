@@ -1,0 +1,99 @@
+package com.optimumscs.pos.tenancy;
+
+import com.optimumscs.pos.PosApiApplication;
+import com.optimumscs.pos.support.baseline.ThrowawayDatabase;
+import com.optimumscs.pos.tenancy.routing.CustomerPools;
+import com.optimumscs.pos.tenancy.routing.CustomerRoutingDataSource;
+import org.junit.jupiter.api.Assumptions;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.WebApplicationType;
+import org.springframework.boot.builder.SpringApplicationBuilder;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
+import org.springframework.context.ConfigurableApplicationContext;
+import org.springframework.core.env.Environment;
+import org.springframework.core.env.MapPropertySource;
+
+import java.util.HashMap;
+import java.util.Map;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+/**
+ * T1-1: the platform migrations run at startup on their own database, before the customer data source is made;
+ * incomplete settings stop startup with a message that names settings, never values. The applications are started here as
+ * separate contexts, against a throwaway platform database.
+ */
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.NONE)
+@ExtendWith(OutputCaptureExtension.class)
+class PlatformDatabaseStartupIntegrationTests {
+    /** Never a real password: it only has to be recognisable in captured output. */
+    private static final String SENTINEL = "Sentinel-Value-7f3a";
+
+    @Autowired
+    private Environment environment;
+
+    @Test
+    void startup_migratesThePlatformDatabase_beforeTheCustomerDataSource(CapturedOutput output) throws Exception {
+        var url = environment.getRequiredProperty("spring.datasource.url");
+        var username = environment.getRequiredProperty("spring.datasource.username");
+        var password = environment.getRequiredProperty("spring.datasource.password");
+        Assumptions.assumeTrue(ThrowawayDatabase.canCreate(url, username, password), "the test login can't create databases");
+        try (var platform = ThrowawayDatabase.create(url, username, password, "TenancyMulti", "SQL_Latin1_General_CP1_CI_AS");
+             var app = start(Map.of(
+                     "app.tenancy.platform.url", platform.url(),
+                     "app.tenancy.platform.username", platform.username(),
+                     "app.tenancy.platform.password", platform.password()))) {
+            var database = app.getBean(PlatformDatabase.class);
+            assertThat(database.version()).isEqualTo("3");
+            assertThat(database.jdbc().queryForObject("SELECT COUNT(*) FROM tenants", Integer.class)).isZero();
+            assertThat(app.getBean(CustomerDirectory.class).listAll()).isEmpty();
+            // The customer data source waits for the platform database.
+            assertThat(app.getBeanFactory().getBeanDefinition("dataSource").getDependsOn())
+                    .contains(TenancyConfig.PLATFORM_DATABASE_BEAN);
+            var log = output.getAll();
+            var platformLine = log.indexOf("tenancy multi: platform database at version 3");
+            assertThat(platformLine).isPositive();
+            // T1-2: the data source routes to the current customer's database, and nothing connects to one at
+            // start-up (no Spring Boot Hikari pool, no customer pool).
+            assertThat(app.getBean("dataSource")).isInstanceOf(CustomerRoutingDataSource.class);
+            assertThat(app.getBean(CustomerPools.class).poolsCreated()).isZero();
+            assertThat(log).doesNotContain("HikariPool-");
+            assertThat(log).contains("tenancy multi: customer directory loaded, 0 customer(s), 0 active");
+        }
+    }
+
+    @Test
+    void incompleteSettings_refuseToStart_namingTheSettingsNotTheValues(CapturedOutput output) {
+        assertThatThrownBy(() -> start(Map.of("app.tenancy.platform.url", "", "app.tenancy.platform.username", "",
+                "app.tenancy.platform.password", ""))).rootCause()
+                .hasMessageContaining("app.tenancy.platform.url (APP_TENANCY_PLATFORM_URL) is not set")
+                .hasMessageContaining("app.tenancy.platform.username")
+                .hasMessageContaining("app.tenancy.platform.password");
+
+        assertThatThrownBy(() -> start(Map.of(
+                "app.tenancy.platform.url", "jdbc:sqlserver://example.invalid:1433;databaseName=pos_platform;password=" + SENTINEL,
+                "app.tenancy.platform.username", "platform",
+                "app.tenancy.platform.password", SENTINEL))).rootCause()
+                .hasMessageContaining("must not contain a user or password")
+                .message().doesNotContain(SENTINEL);
+        assertThat(output.getAll().contains(SENTINEL)).as("the password appears in the output").isFalse();
+    }
+
+    /** Starts the application (no web server) with these settings on top of the suite's own. */
+    private ConfigurableApplicationContext start(Map<String, Object> settings) {
+        var values = new HashMap<String, Object>(settings);
+        // The suite's database and settings, so the application otherwise starts as in every other test.
+        for (var key : new String[]{"spring.datasource.url", "spring.datasource.username", "spring.datasource.password"}) {
+            values.put(key, environment.getRequiredProperty(key));
+        }
+        return new SpringApplicationBuilder(PosApiApplication.class)
+                .web(WebApplicationType.NONE)
+                .initializers(app -> app.getEnvironment().getPropertySources().addFirst(new MapPropertySource("t1-1-test", values)))
+                .run();
+    }
+}

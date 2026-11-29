@@ -3,11 +3,13 @@
     T1-L0: drops the stack's customer databases and creates them again in their starting state.
 
 .DESCRIPTION
-    beaconculinary: every migration with the demo data. testcustomer and the customers made with new-customer.ps1:
+    demo: every migration with the demo data. testcustomer and the customers made with new-customer.ps1:
     the T0-7 way (baseline, starter template, a new first admin with a new invite link, printed here only).
     T1-1: a full reset also drops and recreates the platform database and registers every customer again; resetting
     one customer registers it again (its database logins' users come back with it). T1-4: then the customer migration
-    command updates the reset databases (beaconculinary gets every migration there), before the backend starts.
+    command updates the reset databases (demo gets every migration there), before the backend starts.
+    A full reset also drops a retired customer's database still on the server (beaconculinary, the demo customer's
+    name until 2026-11-27) and the logins only it uses, within the same confirmation; nothing when there is none.
     Only these databases are touched; any other database on the server is left alone. The backend is stopped while
     it runs and started again at the end. Asks you to type RESET first.
 
@@ -43,6 +45,9 @@ foreach ($name in $targets) { $null = Get-CustomerSecretValues $config $name }
 $dropped = @($targets)
 if (-not $Customer) { $dropped += $config.PlatformDatabase }
 Write-Host "This drops and recreates these databases on ${server}: $($dropped -join ', ')" -ForegroundColor Yellow
+if (-not $Customer) {
+    Write-Host "It also drops, if present, the retired database(s) $($script:RetiredCustomers -join ', ') and the logins only they use." -ForegroundColor Yellow
+}
 if (-not $Force) {
     $answer = Read-Host 'Type RESET to go on'
     if ($answer -cne 'RESET') { Write-Host 'Nothing changed.'; exit 1 }
@@ -53,11 +58,17 @@ Write-Step 'Stopping the backend'
 Invoke-Compose stop backend
 if ($config.SqlMode -eq 'container') { Invoke-Compose up -d --wait sql }
 Wait-SqlServer $config
+$retired = @()
+if (-not $Customer) { $retired = @(Get-RetiredStackDatabases $config) }
 
 foreach ($name in $targets) {
     Write-Step "Dropping $name"
     Remove-StackDatabase $config $name
     Initialize-CustomerDatabase $config $name
+}
+foreach ($old in $retired) {
+    Write-Step "Dropping the retired $($old.Name) and its $($old.Logins.Count) login(s)"
+    Remove-RetiredStackDatabase $config $old
 }
 
 Write-Step 'Platform database'
@@ -79,7 +90,7 @@ Invoke-Compose start backend
 Wait-BackendHealthy $config
 
 # T1-3: the reset customers' smoke accounts (their databases are new).
-$served = @(Get-ServedCustomers $config)
+$served = @(Get-ManagedCustomers)
 foreach ($name in $targets) {
     if ($served -contains $name) { Initialize-SmokeAccount $config $name }
 }

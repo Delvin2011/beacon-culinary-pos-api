@@ -13,7 +13,7 @@ $script:RepoRoot = Split-Path -Parent $script:DevstackRoot
 $script:StackEnvFile = Join-Path $script:DevstackRoot 'stack.env'
 $script:StateDir = Join-Path $script:DevstackRoot '.state'
 $script:ComposeFile = Join-Path $script:DevstackRoot 'compose.yaml'
-$script:Jar = Join-Path $script:RepoRoot 'target\beacon-culinary-api-1.0.0.jar'
+$script:Jar = Join-Path $script:RepoRoot 'target\pos-api-1.0.0.jar'
 
 # Pinned images (also in compose.yaml for sql). T1-4: the Java image is the backend Dockerfile's base; the customer
 # migration command runs in it, on the stack network.
@@ -22,8 +22,11 @@ $script:JavaImage = 'eclipse-temurin:17-jre-jammy'
 $script:Collation = 'SQL_Latin1_General_CP1_CI_AS'
 
 # The two databases every stack has; new-customer.ps1 adds more (recorded in .state/customers.txt).
-$script:FullHistoryCustomer = 'beaconculinary'
+$script:FullHistoryCustomer = 'demo'
 $script:CleanCustomer = 'testcustomer'
+# Customers the stack no longer has, under their old names: a full reset.ps1 drops what is left of them. The demo
+# customer was "beaconculinary" until 2026-11-27; that name is kept free for the real customer (vendor portal, T3).
+$script:RetiredCustomers = @('beaconculinary')
 $script:CustomerNamePattern = '^[a-z][a-z0-9]{2,29}$'
 $script:ReservedNames = @('master', 'model', 'msdb', 'tempdb', 'sql', 'backend', 'frontend', 'caddy', 'api', 'www')
 # T1-1: the platform database's own login (its password is PLATFORM_DB_PASSWORD).
@@ -70,11 +73,10 @@ function Get-Setting([hashtable] $Values, [string] $Key, [string] $Default) {
     The stack's settings with defaults applied and checked. Secrets stay in the returned object (never printed);
     callers pass them on through environment variables only.
 #>
-function Get-StackConfig([string] $Customer, [string] $FrontendMode) {
+function Get-StackConfig([string] $FrontendMode) {
     $values = Read-StackEnv
     $config = [ordered]@{
-        StackName          = Get-Setting $values 'STACK_NAME' 'beacon-devstack'
-        ActiveCustomer     = Get-Setting $values 'ACTIVE_CUSTOMER' $script:FullHistoryCustomer
+        StackName          = Get-Setting $values 'STACK_NAME' 'pos-devstack'
         SqlMode            = Get-Setting $values 'SQL_MODE' 'container'
         SqlUser            = Get-Setting $values 'SQL_USER' 'sa'
         SqlPassword        = Get-Setting $values 'SQL_PASSWORD' ''
@@ -91,19 +93,14 @@ function Get-StackConfig([string] $Customer, [string] $FrontendMode) {
         SmokePassword      = Get-Setting $values 'SMOKE_PASSWORD' ''
         PlatformDatabase   = Get-Setting $values 'PLATFORM_DATABASE' 'pos_platform'
         PlatformPassword   = Get-Setting $values 'PLATFORM_DB_PASSWORD' ''
-        # T1-3: multi (every customer at its own address) by default; single serves ACTIVE_CUSTOMER only.
-        TenancyMode        = Get-Setting $values 'TENANCY_MODE' 'multi'
         # The raw settings, for the customers' SECRET_<NAME>_DB_* values (never printed).
         Values             = $values
     }
-    if ($Customer) { $config.ActiveCustomer = $Customer }
     if ($FrontendMode) { $config.FrontendMode = $FrontendMode }
 
-    Assert-CustomerName $config.ActiveCustomer
     if ($config.StackName -cnotmatch '^[a-z0-9][a-z0-9_-]{0,40}$') { throw 'STACK_NAME must be lower-case letters, digits, "-" and "_".' }
     if (@('container', 'host') -notcontains $config.SqlMode) { throw "SQL_MODE must be container or host, was '$($config.SqlMode)'." }
     if ($config.PlatformDatabase -cnotmatch '^[a-z][a-z0-9_]{2,63}$') { throw 'PLATFORM_DATABASE must be lower-case letters, digits and _ (3-64), starting with a letter.' }
-    if (@('single', 'multi') -notcontains $config.TenancyMode) { throw "TENANCY_MODE must be single or multi, was '$($config.TenancyMode)'." }
     if (@('container', 'host', 'none') -notcontains $config.FrontendMode) { throw "FRONTEND_MODE must be container, host or none, was '$($config.FrontendMode)'." }
     if ($config.SqlMode -eq 'container' -and $config.SqlUser -ne 'sa') { throw 'SQL_USER must be sa (or blank) with SQL_MODE=container.' }
     if ([string]::IsNullOrEmpty($config.SqlPassword)) { throw 'SQL_PASSWORD is not set in devstack/stack.env.' }
@@ -159,7 +156,6 @@ function Set-ComposeEnvironment($Config, [string] $FrontendUpstream) {
     # Local builds only: no build record attached, so an unchanged image keeps its ID and its container isn't recreated.
     $env:BUILDX_NO_DEFAULT_ATTESTATIONS = '1'
     $env:STACK_NAME = $Config.StackName
-    $env:ACTIVE_CUSTOMER = $Config.ActiveCustomer
     $env:FRONTEND_REPO = $Config.FrontendRepo
     $env:PUBLIC_PORT_SUFFIX = $Config.PortSuffix
     $env:HTTPS_PORT = "$($Config.HttpsPort)"
@@ -174,26 +170,9 @@ function Set-ComposeEnvironment($Config, [string] $FrontendUpstream) {
     }
     if ($FrontendUpstream) { $env:FRONTEND_UPSTREAM = $FrontendUpstream }
     $env:PLATFORM_DATABASE = $Config.PlatformDatabase
-    $env:APP_TENANCY_MODE = $Config.TenancyMode
-    # T1-3: in multi mode Caddy serves every *.pos.localhost (its single-mode guard matches nothing). T1-7: invite links
-    # are on each customer's primary host, from the platform database (no base URL is set).
-    if ($Config.TenancyMode -eq 'multi') {
-        $env:CADDY_ACTIVE_HOST = '*.pos.localhost'
-        # Every customer's address may call the API (the browser's Origin, even on its own site).
-        $env:STACK_CORS_ALLOWED_ORIGINS = "https://*.pos.localhost$($Config.PortSuffix)"
-    } else {
-        $env:CADDY_ACTIVE_HOST = "$($Config.ActiveCustomer).pos.localhost"
-        $env:STACK_CORS_ALLOWED_ORIGINS = Get-CustomerUrl $Config $Config.ActiveCustomer
-    }
 }
 
-<# T1-3: the customers the backend serves: every managed customer in multi mode, ACTIVE_CUSTOMER in single mode. #>
-function Get-ServedCustomers($Config) {
-    if ($Config.TenancyMode -eq 'multi') { return Get-ManagedCustomers }
-    return @($Config.ActiveCustomer)
-}
-
-<# T1-3: the account smoke.ps1 signs in with at a customer: SMOKE_EMAIL at beaconculinary, smoke@<name>.test elsewhere. #>
+<# T1-3: the account smoke.ps1 signs in with at a customer: SMOKE_EMAIL at demo, smoke@<name>.test elsewhere. #>
 function Get-SmokeEmail($Config, [string] $Name) {
     if ($Name -eq $script:FullHistoryCustomer) { return $Config.SmokeEmail }
     return "smoke@$Name.test"
@@ -220,7 +199,7 @@ function Invoke-StackApi([string] $Method, [string] $Url, $Body) {
 }
 
 <#
-    T1-3: the smoke account at a customer other than beaconculinary (which uses the demo SMOKE_EMAIL): an admin
+    T1-3: the smoke account at a customer other than demo (which uses the demo account SMOKE_EMAIL): an admin
     smoke@<name>.test whose password is SMOKE_PASSWORD. Made when its database is (up.ps1, new-customer.ps1, and again
     after reset.ps1): FirstAdminCommand's invite link is captured, never shown, and accepted through the gateway with
     SMOKE_PASSWORD. Nothing to do when the account already signs in. Only for https://<name>.pos.localhost addresses.
@@ -245,7 +224,7 @@ function Initialize-SmokeAccount($Config, [string] $Name) {
     $token = $null
     try {
         $ErrorActionPreference = 'Continue'
-        $javaArgs = @('-cp', $script:Jar, '-Dloader.main=com.beaconculinary.api.ops.FirstAdminCommand',
+        $javaArgs = @('-cp', $script:Jar, '-Dloader.main=com.optimumscs.pos.ops.FirstAdminCommand',
                       'org.springframework.boot.loader.launch.PropertiesLauncher', '--name', 'Smoke check', '--email', $email, '--base-url', $base)
         # Captured, never shown: it holds the invite link.
         $output = (& java @javaArgs 2>&1 | ForEach-Object { "$_" }) -join "`n"
@@ -398,6 +377,33 @@ function Remove-StackDatabase($Config, [string] $Name) {
         "ALTER DATABASE [$Name] SET SINGLE_USER WITH ROLLBACK IMMEDIATE; DROP DATABASE [$Name]; END")
 }
 
+<#
+    The retired customers' databases still on the stack's server ($RetiredCustomers), each with the SQL logins that only
+    it uses: never sa, the platform's login, or a current customer's login from stack.env. Reads only.
+#>
+function Get-RetiredStackDatabases($Config) {
+    $keep = @('sa', $script:PlatformLogin)
+    foreach ($name in Get-ManagedCustomers) {
+        $secrets = Get-CustomerSecretValues $Config $name
+        $keep += $secrets.Login, $secrets.MigrationLogin
+    }
+    foreach ($name in $script:RetiredCustomers) {
+        if (-not (Test-StackDatabase $Config $name)) { continue }
+        $logins = @(Invoke-StackSql $Config ("SELECT sp.name FROM sys.database_principals dp JOIN sys.server_principals sp " +
+                "ON sp.sid = dp.sid WHERE dp.type = 'S' AND sp.type = 'S' AND dp.principal_id > 4") $name |
+            ForEach-Object { $_.Trim() } | Where-Object { $_ -cmatch '^[a-z][a-z0-9_]{2,63}$' -and $keep -notcontains $_ })
+        [pscustomobject]@{ Name = $name; Logins = $logins }
+    }
+}
+
+<# Drops a retired database found by Get-RetiredStackDatabases, then its logins. #>
+function Remove-RetiredStackDatabase($Config, $Retired) {
+    Remove-StackDatabase $Config $Retired.Name
+    foreach ($login in $Retired.Logins) {
+        $null = Invoke-StackSql $Config "IF SUSER_ID(N'$login') IS NOT NULL DROP LOGIN [$login]"
+    }
+}
+
 <# The JDBC address of a database for Java on this machine (NewDatabaseCommand, FirstAdminCommand). #>
 function Get-HostJdbcUrl($Config, [string] $Name) {
     $port = $Config.SqlHostPort
@@ -455,7 +461,7 @@ function Add-ManagedCustomer([string] $Name) {
 }
 
 <#
-    Creates a managed customer's database the way it starts. beaconculinary: empty here; once it is registered (full
+    Creates a managed customer's database the way it starts. demo: empty here; once it is registered (full
     history), the customer migration command gives it every migration from V1 with the demo data (T1-4). The rest: the
     T0-7 way.
 #>
@@ -617,7 +623,7 @@ function Invoke-TenantCommand($Config, [string[]] $Arguments) {
     $env:APP_TENANCY_PLATFORM_PASSWORD = $Config.PlatformPassword
     try {
         $ErrorActionPreference = 'Continue'
-        $javaArgs = @('-cp', $script:Jar, '-Dloader.main=com.beaconculinary.api.ops.TenantRegisterCommand',
+        $javaArgs = @('-cp', $script:Jar, '-Dloader.main=com.optimumscs.pos.ops.TenantRegisterCommand',
                       'org.springframework.boot.loader.launch.PropertiesLauncher') + $Arguments
         & java @javaArgs 2>&1 | ForEach-Object { Write-Host "       $_" }
         return $LASTEXITCODE
@@ -641,7 +647,7 @@ function Initialize-PlatformDatabase($Config) {
 
 <# A stack customer's name in the platform database (tenants.display_name); T1-7: smoke.ps1 expects it from /api/public/branding. #>
 function Get-StackDisplayName([string] $Name) {
-    switch ($Name) { 'beaconculinary' { return 'Beacon Culinary' } 'testcustomer' { return 'Test Customer' } default { return $Name } }
+    switch ($Name) { 'demo' { return 'Demo Canteen' } 'testcustomer' { return 'Test Customer' } default { return $Name } }
 }
 
 <#
@@ -692,7 +698,7 @@ function Invoke-MigrateCustomers($Config, [string[]] $Arguments = @()) {
     }
     try {
         $dockerArgs = @('run', '--rm') + $passed + $target.DockerArgs + @('-v', "$($script:Jar):/app.jar:ro", $script:JavaImage,
-            'java', '-Duser.name=devstack', '-cp', '/app.jar', '-Dloader.main=com.beaconculinary.api.ops.MigrateCustomersCommand',
+            'java', '-Duser.name=devstack', '-cp', '/app.jar', '-Dloader.main=com.optimumscs.pos.ops.MigrateCustomersCommand',
             'org.springframework.boot.loader.launch.PropertiesLauncher') + $Arguments
         $output = Invoke-Docker $dockerArgs
         $code = $LASTEXITCODE

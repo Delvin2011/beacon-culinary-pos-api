@@ -41,7 +41,7 @@ SQL queries filter on.
 
 - The `Clock` bean (`ClockConfig`): `Clock.system(siteLocale.zone())`.
 - The daily jobs' default time zone (`CustomerJobs.daily`, T1-6): a customer with no
-  `tenants.time_zone` (and single mode) runs them in `site.time-zone`. Until T1-6 the retention
+  `tenants.time_zone` runs them in `site.time-zone`. Until T1-6 the retention
   job's cron took this zone through a property placeholder; the cron is gone.
 - Trading days and day windows: `TradingCalendar`, `ReportRange` and the `DashboardFacts`,
   `ReportFacts`, `EndOfDayFacts`, `ItemSalesFacts` and `AccountFacts` range parameters;

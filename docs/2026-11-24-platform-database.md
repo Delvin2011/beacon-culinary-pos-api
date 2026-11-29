@@ -2,10 +2,8 @@
 
 One database, separate from every customer database, that lists the customers, the addresses they are reached at
 and where their databases are. It is the base the next slices build on: T1-2 opens a connection to the right
-customer database, T1-3 picks the customer from the request's host, T1-4 provisions new customers. **T1-1 changes
-nothing about what the backend serves:** in both modes it still serves the one database in
-`spring.datasource.url` (`ACTIVE_CUSTOMER` on the local stack). **T1-2** changes multi mode: every database access
-goes to the current customer's own database (`docs/2026-11-24-routing-data-source.md`).
+customer database, T1-3 picks the customer from the request's host, T1-4 provisions new customers. Since T1-2 every
+database access goes to the current customer's own database (`docs/2026-11-24-routing-data-source.md`).
 
 ```
                  ┌──────────── platform database (pos_platform) ────────────┐
@@ -34,15 +32,12 @@ The schema is `src/main/resources/db/platform/V1__platform.sql`, with its own Fl
 | `tenant_databases` | Customer (its database) | Server, port, database name, connection options, and the **names** of the login and password secrets. Two customers never share a database (`UQ_tenant_databases_location`). The options can't hold credentials (no `password`, `pwd`, `user`, `uid=`, `secret`). Secret names follow Key Vault's rule. Also: built from the baseline or full history, the expected collation, and the last migrated version and time (filled by the migration command, T1-4). T1-4 (`V2`): the **names** of the migration login's secrets, both or neither |
 | `provisioning_runs` | Change made by an operator (T1-4: and each `MIGRATE` run of the migration command) | Action, operator, start and finish, outcome `RUNNING`, `SUCCEEDED`, `UNCHANGED`, `REFUSED` or `FAILED`, and a message that is never a secret |
 
-**No secret value is ever stored here,** only secret names such as `beaconculinary-db-password`. Plans and
+**No secret value is ever stored here,** only secret names such as `demo-db-password`. Plans and
 entitlements (T2) and platform operators (T3) come later as their own tables.
 
-## 2. Tenancy mode
+## 2. At start-up
 
-| `app.tenancy.mode` (`APP_TENANCY_MODE`) | At start-up |
-|---|---|
-| `single` (default) | Nothing new. The platform settings aren't read; the backend behaves as before T1-1 |
-| `multi` | Before the customer data source starts: the platform settings are checked, the platform database is migrated through its own pool, and the customer directory is loaded. Any problem stops start-up, with a message naming the setting (never its value) |
+Before the customer data source starts: the platform settings are checked, the platform database is migrated through its own pool, and the customer directory is loaded. Any problem stops start-up, with a message naming the setting (never its value).
 
 | Setting | Environment variable | Default |
 |---|---|---|
@@ -53,7 +48,7 @@ entitlements (T2) and platform operators (T3) come later as their own tables.
 | `app.tenancy.directory-cache-ttl` | `APP_TENANCY_DIRECTORYCACHETTL` | `30s` |
 
 The platform pool (Hikari, named `platform`) is deliberately not a Spring `DataSource` bean: a second one would
-switch off Spring Boot's customer data source and its Flyway. Start-up lines in multi mode:
+clash with the customer routing data source. Start-up lines:
 
 ```
 tenancy multi: platform database at version 1 (0 migration(s) applied now)
@@ -62,7 +57,7 @@ tenancy multi: customer directory loaded, 2 customer(s), 2 active
 
 ## 3. The customer directory
 
-`tenancy/CustomerDirectory` (multi mode only) answers from a snapshot of the platform database:
+`tenancy/CustomerDirectory` answers from a snapshot of the platform database:
 
 | Method | Gives |
 |---|---|
@@ -84,9 +79,9 @@ another TTL. Only `ACTIVE` customers will be served (T1-3); the directory report
 
 | Rule | |
 |---|---|
-| A name | Lower-case letters and digits in groups joined by single hyphens, at most 127 characters (`beaconculinary-db-password`): Key Vault's rule |
-| Its environment variable | `SECRET_` + the name in upper case with `-` as `_`: `SECRET_BEACONCULINARY_DB_PASSWORD` |
-| Missing | `MissingSecretException`: `Secret 'beaconculinary-db-password' is not set (environment variable SECRET_BEACONCULINARY_DB_PASSWORD)`. It names the secret, never a value |
+| A name | Lower-case letters and digits in groups joined by single hyphens, at most 127 characters (`demo-db-password`): Key Vault's rule |
+| Its environment variable | `SECRET_` + the name in upper case with `-` as `_`: `SECRET_DEMO_DB_PASSWORD` |
+| Missing | `MissingSecretException`: `Secret 'demo-db-password' is not set (environment variable SECRET_DEMO_DB_PASSWORD)`. It names the secret, never a value |
 
 The resolver logs and caches nothing; callers use a value at once and keep no reference to it.
 
@@ -95,7 +90,7 @@ The resolver logs and caches nothing; callers use a value at once and keep no re
 An operator's command, run from the backend jar like `NewDatabaseCommand` and `FirstAdminCommand`:
 
 ```powershell
-java -cp target\beacon-culinary-api-1.0.0.jar -Dloader.main=com.beaconculinary.api.ops.TenantRegisterCommand `
+java -cp target\pos-api-1.0.0.jar -Dloader.main=com.optimumscs.pos.ops.TenantRegisterCommand `
      org.springframework.boot.loader.launch.PropertiesLauncher <action> [options]
 ```
 
@@ -122,17 +117,17 @@ case, digits and symbols, no `'`, used nowhere else):
 | Setting | What |
 |---|---|
 | `PLATFORM_DB_PASSWORD` | The `pos_platform` login's password |
-| `SECRET_BEACONCULINARY_DB_LOGIN`, `SECRET_BEACONCULINARY_DB_PASSWORD` | beaconculinary's own login, e.g. `pos_beaconculinary` (never `sa` or `pos_platform`), and its password |
+| `SECRET_DEMO_DB_LOGIN`, `SECRET_DEMO_DB_PASSWORD` | demo's own login, e.g. `pos_demo` (never `sa` or `pos_platform`), and its password |
 | `SECRET_TESTCUSTOMER_DB_LOGIN`, `SECRET_TESTCUSTOMER_DB_PASSWORD` | The same for testcustomer |
 | `SECRET_<NAME>_DB_LOGIN`, `SECRET_<NAME>_DB_PASSWORD` | For each customer made with `new-customer.ps1 <name>` |
-| `SECRET_<NAME>_DB_MIGRATION_LOGIN`, `SECRET_<NAME>_DB_MIGRATION_PASSWORD` | T1-4: each customer's migration login (e.g. `pos_beaconculinary_migrate`, not its app login) and its password: `docs/2026-11-26-customer-migrations.md` |
-| `PLATFORM_DATABASE`, `TENANCY_MODE` | Optional: default `pos_platform` and `single` |
+| `SECRET_<NAME>_DB_MIGRATION_LOGIN`, `SECRET_<NAME>_DB_MIGRATION_PASSWORD` | T1-4: each customer's migration login (e.g. `pos_demo_migrate`, not its app login) and its password: `docs/2026-11-26-customer-migrations.md` |
+| `PLATFORM_DATABASE` | Optional: default `pos_platform` |
 
 The scripts check these before they change anything, and name a missing or weak setting, never its value.
 
 | Script | T1-1 adds |
 |---|---|
-| `up.ps1` | Step "Platform database": creates `pos_platform` with the collation and its login, migrates it, creates or updates each customer's login (`db_owner` of its database only), and registers every customer as `<name>.pos.localhost`. `-TenancyMode multi` runs the backend in multi mode for that run |
+| `up.ps1` | Step "Platform database": creates `pos_platform` with the collation and its login, migrates it, creates or updates each customer's login (`db_owner` of its database only), and registers every customer as `<name>.pos.localhost`. |
 | `status.ps1` | Section "Platform database": its version and each customer's status, hosts and database. `-Snapshot` and `-Compare` include it |
 | `reset.ps1` | A full reset also drops and recreates `pos_platform` and registers every customer again; `-Customer <name>` registers that customer again |
 | `new-customer.ps1` | Checks the new customer's secrets first, then registers it |
@@ -148,7 +143,7 @@ Look at it in SSMS (server `127.0.0.1,14333`, the `sa` login), or ask the comman
 
 ```powershell
 .\devstack\scripts\status.ps1                       # "Platform database" section
-.\devstack\scripts\up.ps1 -TenancyMode multi        # then: docker compose -p beacon-devstack logs backend | Select-String tenancy
+docker compose -p pos-devstack logs backend | Select-String tenancy   # the start-up lines in section 2
 ```
 
 ## 7. Production (later slices)
@@ -165,7 +160,7 @@ Look at it in SSMS (server `127.0.0.1,14333`, the `sa` login), or ask the comman
 | Test | Proves |
 |---|---|
 | `PlatformMigrationIntegrationTests` (9) | Every constraint above: slug and host rules, one primary, one customer per host and per database, no credentials in options, secret-name format, statuses and outcomes |
-| `TenancyModeIntegrationTests` (4) | Single mode doesn't touch the platform settings; multi migrates the platform database before the customer data source and loads the directory; incomplete or unsafe settings stop start-up, named without values |
+| `PlatformDatabaseStartupIntegrationTests` (2) | Start-up migrates the platform database before the customer data source and loads the directory; incomplete or unsafe settings stop start-up, named without values |
 | `HostNamesTest` (2), `CustomerDirectoryIntegrationTests` (7) | Case, port and trailing dot ignored; unknown and malformed hosts; suspended customers reported, not active; the cache read again after the TTL and at once on `refresh()`; a customer without a database yet listed without one; when a read fails, the last good snapshot answers, one warning is logged, and the next good read after the TTL recovers; (T1-6) the time zone read as stored, null when not set |
 | `EnvironmentSecretResolverTest` (5) | Name to variable, missing secret named without a value, invalid names refused |
 | `TenantRegisterCommandIntegrationTests` (9) | Register, idempotent re-register, clashes refused, suspend and activate, hosts, every change recorded, no secret printed |

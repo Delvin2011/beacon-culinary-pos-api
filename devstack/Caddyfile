@@ -11,12 +11,6 @@
 
 	# route keeps the blocks in the order written.
 	route {
-		# Single-customer mode: the backend serves one database, so only that customer's address is served.
-		@otherCustomer not host {$ACTIVE_HOST}
-		handle @otherCustomer {
-			header Content-Type "text/plain; charset=utf-8"
-			respond "{host} is not the active customer. Single-customer mode serves {$ACTIVE_HOST} only: set ACTIVE_CUSTOMER in devstack/stack.env and run devstack/scripts/up.ps1." 503
-		}
 
 		# /api/* -> backend, prefix removed (Front Door: route /api/* with "forwarding path" /).
 		handle_path /api/* {

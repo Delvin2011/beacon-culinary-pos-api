@@ -2,7 +2,7 @@
 
 Status at branch `feature/ws1-1-login-protection`, based on `main` at `f9cc9f2`. The system runs only in Azure dev today; there is no production database yet. Each item below must be closed or explicitly accepted before production. Credential values are never written here.
 
-Paths are relative to the repository root. Java paths are under `src/main/java/com/beaconculinary/api/`; migrations under `src/main/resources/db/migration/`.
+Paths are relative to the repository root. Java paths are under `src/main/java/com/optimumscs/pos/`; migrations under `src/main/resources/db/migration/`.
 
 ## Summary
 
@@ -212,7 +212,7 @@ Other migrations depend on the seeds: `V58__seed_ingredients.sql:15` looks up `a
 
 ## 15. Customer settings at onboarding
 
-**What.** Since T0-4a the customer's own settings live in their database (docs/2026-11-20-site-settings.md). T1-7: there is no platform business name; until the receipt settings have one, statement reports and `GET /api/public/branding` show the customer's name in the customer directory (single mode: none).
+**What.** Since T0-4a the customer's own settings live in their database (docs/2026-11-20-site-settings.md). T1-7: there is no platform business name; until the receipt settings have one, statement reports and `GET /api/public/branding` show the customer's name in the customer directory.
 
 **Fix.** At onboarding: set the business name (and VAT number) in the receipt settings; set `reports.close-day.first-trading-day` to the go-live day before the first Z; review the VAT rate and the offline limits in `/admin/settings`.
 

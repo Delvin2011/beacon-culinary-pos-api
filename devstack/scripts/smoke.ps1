@@ -3,24 +3,24 @@
     T1-L0: the end-to-end check through the gateway, as a browser would call it.
 
 .DESCRIPTION
-    T1-3: in multi mode (the stack's default) it checks beaconculinary and testcustomer in one run, each at its own
-    https://<customer>.pos.localhost; in single mode the active customer only.
+    T1-3: it checks demo and testcustomer in one run, each at its own https://<customer>.pos.localhost (-Customer:
+    that one only).
     At each customer:
       1. /api/health is UP through the proxy, with an X-Request-Id header. T1-7: /api/public/branding answers 200
-         without sign-in, logoUrl null, Cache-Control public, max-age=300, and in multi mode the customer's own name
-         (its name in the platform database: Beacon Culinary, Test Customer).
+         without sign-in, logoUrl null, Cache-Control public, max-age=300, and the customer's own name
+         (its name in the platform database: Demo Canteen, Test Customer).
          T1-10: /api/pos/till-status reports offlineEnabled true (the stack turns offline selling on).
-      2. Password sign-in (beaconculinary: SMOKE_EMAIL; the others: their smoke account smoke@<name>.test, made by up.ps1;
+      2. Password sign-in (demo: SMOKE_EMAIL; the others: their smoke account smoke@<name>.test, made by up.ps1;
          SMOKE_PASSWORD) sets the refresh cookie Secure, HttpOnly, SameSite=Lax (T1-5), Path=/api/auth/refresh, and
          /api/auth/refresh with that cookie works.
       3. Our own X-Request-Id comes back, and the backend's log line for it shows host=<customer>.pos.localhost.
       4. The kitchen stream, opened through the proxy, delivers the event of an order placed through the API within
          5 s, stays open (2 minutes for the first customer, -Quick: 5 s; 5 s for the others), and still delivers the
          next event after that.
-    Multi mode, across customers: while one customer's order is placed, a kitchen stream held open at every other
+    Across customers: while one customer's order is placed, a kitchen stream held open at every other
     customer receives no event at all; and an address no customer has (Host: nobody.pos.localhost, through Caddy)
     answers 404 with an empty body on /api/health and on /api/public/board/today.
-    T1-10, multi mode: the first customer's refresh cookie is refused at the second (401 TENANT_MISMATCH), and the
+    T1-10: the first customer's refresh cookie is refused at the second (401 TENANT_MISMATCH), and the
     order the check placed at the first customer, asked for by its id at the second, is never the first's (404, or
     the second customer's own order with that id).
     The order: one kitchen item from today's menu (READY, kitchen station), paid in cash, on the till's open shift
@@ -49,12 +49,10 @@ param(
 . (Join-Path $PSScriptRoot '_common.ps1')
 Add-Type -AssemblyName System.Net.Http
 
-$config = Get-StackConfig -Customer $Customer
+$config = Get-StackConfig
 Assert-Docker
 if (-not $config.SmokeEmail -or -not $config.SmokePassword) { throw 'Set SMOKE_EMAIL and SMOKE_PASSWORD (an ADMIN account) in devstack/stack.env.' }
-$multi = $config.TenancyMode -eq 'multi'
-$customers = @($config.ActiveCustomer)
-if ($multi -and -not $Customer) { $customers = @($script:FullHistoryCustomer, $script:CleanCustomer) }
+if ($Customer) { Assert-CustomerName $Customer; $customers = @($Customer) } else { $customers = @($script:FullHistoryCustomer, $script:CleanCustomer) }
 $backendContainer = "$($config.StackName)-backend-1"
 $holdSeconds = 120
 if ($Quick) { $holdSeconds = 5 }
@@ -181,13 +179,13 @@ try {
             throw 'Stopping: the gateway is not reachable.'
         }
 
-        # T1-7: the customer's public details, no sign-in. In multi mode the name is its own: the stack's receipt settings
+        # T1-7: the customer's public details, no sign-in. The name is its own: the stack's receipt settings
         # have none, so it is the customer's name in the platform database.
         $branding = Invoke-Api 'GET' '/api/public/branding'
         $cache = if ($branding.Headers.ContainsKey('Cache-Control')) { $branding.Headers['Cache-Control'] -join ', ' } else { '(none)' }
         $brandingOk = $branding.Status -eq 200 -and $branding.Json -and $null -eq $branding.Json.logoUrl -and $cache -eq 'public, max-age=300'
         $brandingName = if ($branding.Json) { [string]$branding.Json.name } else { '' }
-        if ($multi) { $brandingOk = $brandingOk -and $brandingName -ceq (Get-StackDisplayName $name) }
+        $brandingOk = $brandingOk -and $brandingName -ceq (Get-StackDisplayName $name)
         Add-Result "${label}branding" $brandingOk "$(Describe $branding), name '$brandingName', Cache-Control $cache"
 
         # T1-10: the stack turns offline selling on (compose.yaml); the till's public status says so.
@@ -202,7 +200,7 @@ try {
         # The browser's Origin header, as the sign-in page sends it (the backend's CORS check sees it).
         $login = Invoke-Api 'POST' '/api/auth/login' @{ email = $email; password = $config.SmokePassword } $null @{ 'X-Request-Id' = $requestId; 'Origin' = $script:base }
         if ($login.Status -ne 200 -or -not $login.Json -or -not $login.Json.token) {
-            Add-Result "${label}sign-in" $false "$(Describe $login) as $email (beaconculinary: SMOKE_EMAIL/SMOKE_PASSWORD; others: up.ps1 makes smoke@<name>.test)"
+            Add-Result "${label}sign-in" $false "$(Describe $login) as $email (demo: SMOKE_EMAIL/SMOKE_PASSWORD; others: up.ps1 makes smoke@<name>.test)"
             throw 'Stopping: sign-in failed.'
         }
         $tokens[$name] = $login.Json.token
@@ -245,7 +243,7 @@ try {
         }
     }
 
-    # --- T1-5, multi mode: a token from one customer is refused at the other ---
+    # --- T1-5: a token from one customer is refused at the other ---
     if ($customers.Count -gt 1) {
         $script:base = Get-CustomerUrl $config $customers[1]
         $foreign = Invoke-Api 'GET' '/api/admin/staff' $null $tokens[$customers[0]]
@@ -319,7 +317,9 @@ try {
         $order = Invoke-Api 'POST' '/api/orders' $orderBody $token
         if ($order.Status -notin 200, 201 -or -not $order.Json) { Add-Result "${label}order" $false (Describe $order); throw 'Stopping.' }
         $orderId = [long]$order.Json.id
-        $placed[$name] = @{ Id = $orderId; Receipt = [string]$order.Json.receiptNumber }
+        # T1-10: the receipt number (yyyyMMdd-NNNN) and the creation time together identify this order: another
+        # customer's own first order of the day has the same receipt number (each customer numbers from 1).
+        $placed[$name] = @{ Id = $orderId; Receipt = [string]$order.Json.receiptNumber; CreatedAt = [string]$order.Json.createdAt }
         $took = Wait-StreamEvent $own $orderId 5 $placedAt
         Add-Result "${label}stream event" ($took -ge 0) $(if ($took -ge 0) { "order $orderId ($($item.name)) arrived in {0:N2} s" -f $took } elseif ($took -eq -2) { 'the stream closed' } else { 'no event within 5 s (buffered?)' })
         foreach ($other in $watches.Keys) {
@@ -388,14 +388,15 @@ try {
         $first = $false
     }
 
-    # --- multi mode: an address no customer has ---
-    if ($multi -and -not $Customer) {
+    # --- across customers: an address no customer has ---
+    if (-not $Customer) {
         # T1-10: the first customer's order, by its id, at the second: never the first's.
         if ($placed[$customers[0]] -and $tokens[$customers[1]]) {
             $script:base = Get-CustomerUrl $config $customers[1]
             $mine = $placed[$customers[0]]
             $byId = Invoke-Api 'GET' "/api/orders/$($mine.Id)" $null $tokens[$customers[1]]
-            $theirs = $byId.Status -eq 200 -and $byId.Json -and [string]$byId.Json.receiptNumber -eq $mine.Receipt
+            $theirs = $byId.Status -eq 200 -and $byId.Json -and [string]$byId.Json.receiptNumber -eq $mine.Receipt -and
+                [string]$byId.Json.createdAt -eq $mine.CreatedAt
             Add-Result "$($customers[0]) order $($mine.Id) at $($customers[1])" ($byId.Status -in 200, 404 -and -not $theirs) $(if ($theirs) { "returned $($customers[0])'s order" } elseif ($byId.Status -eq 404) { 'HTTP 404' } else { "HTTP $($byId.Status): $($customers[1])'s own order with that id" })
         }
         Write-Step 'An unknown address'

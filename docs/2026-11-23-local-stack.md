@@ -4,10 +4,13 @@ The production layout on one Windows machine, so each multi-tenancy slice (T1-1 
 end to end before anything goes to Azure. Everything lives in `devstack/` in this repository.
 
 ```
-browser ──https://beaconculinary.pos.localhost──► Caddy (gateway, :443)
+browser ──https://demo.pos.localhost──► Caddy (gateway, :443)
                                                    ├─ /api/*  ─► backend:8080   (/api removed)  ─► SQL Server
                                                    └─ /*      ─► frontend:3000  (or npm run dev on the host)
 ```
+
+The stack uses port 443: invite links carry no port (they are on the customer's primary host,
+`https://<name>.pos.localhost`), so keep 443 free rather than moving the gateway with `HTTPS_PORT`.
 
 | Part | Here | Production (later) |
 |---|---|---|
@@ -17,7 +20,7 @@ browser ──https://beaconculinary.pos.localhost──► Caddy (gateway, :443
 | Backend | This repository's `Dockerfile`, no published port | Container Apps, reached only through Front Door |
 | Settings and secrets | `devstack/stack.env` (git-ignored) | Key Vault secrets and Container Apps settings |
 | Database | SQL Server 2022 container (or your own SQL Server), collation `SQL_Latin1_General_CP1_CI_AS` | Azure SQL, same collation |
-| Customers | `beaconculinary` and `testcustomer`, both served at once, each at its own address (multi mode, T1-3), each with its own database login | One database per customer |
+| Customers | `demo` and `testcustomer`, both served at once, each at its own address (T1-3), each with its own database login | One database per customer |
 | Platform database | `pos_platform`: the customers, their hosts and where their databases are (T1-1, `docs/2026-11-24-platform-database.md`) | Its own Azure SQL database |
 
 ## 1. What to install (once)
@@ -48,12 +51,12 @@ notepad devstack\stack.env
 | `SQL_PASSWORD` | A new password for the SQL container's `sa` (8+ characters with upper and lower case, a digit and a symbol). Used nowhere else |
 | `JWT_SECRET` | 32+ random characters, for this stack only: `[Convert]::ToBase64String((1..48 \| % { Get-Random -Max 256 }))` |
 | `OFFLINE_GRANT_SIGNING_KEY` | (T1-10) Offline selling's grant key: Base64 of 32+ random bytes, a value of its own (never `JWT_SECRET`'s). The stack turns offline selling on, and `up.ps1` stops without it. `stack.env.example` has a one-liner that adds one without showing it |
-| `SMOKE_EMAIL`, `SMOKE_PASSWORD` | An ADMIN account in `beaconculinary` that signs in with a password. The demo admin from the migrations is fine locally (the tests use the same account) |
+| `SMOKE_EMAIL`, `SMOKE_PASSWORD` | An ADMIN account in `demo` that signs in with a password. The demo admin from the migrations is fine locally (the tests use the same account) |
 | `FRONTEND_REPO` | Only if the frontend repository isn't in the folder next to this one, e.g. `C:\Users\you\Documents\Dev\Beacon\POS_FE\beacon-culinary-pos-front-end` |
 | `PLATFORM_DB_PASSWORD` | (T1-1) A new password for the platform database's own login, `pos_platform` |
-| `SECRET_BEACONCULINARY_DB_LOGIN`, `SECRET_BEACONCULINARY_DB_PASSWORD` | (T1-1) beaconculinary's own database login: a name such as `pos_beaconculinary` (never `sa`) and a new password |
+| `SECRET_DEMO_DB_LOGIN`, `SECRET_DEMO_DB_PASSWORD` | (T1-1) demo's own database login: a name such as `pos_demo` (never `sa`) and a new password |
 | `SECRET_TESTCUSTOMER_DB_LOGIN`, `SECRET_TESTCUSTOMER_DB_PASSWORD` | (T1-1) The same for testcustomer, e.g. `pos_testcustomer` |
-| `SECRET_<NAME>_DB_MIGRATION_LOGIN`, `SECRET_<NAME>_DB_MIGRATION_PASSWORD` | (T1-4) For beaconculinary and testcustomer: each database's migration login, a name of its own such as `pos_beaconculinary_migrate` (not its app login, never `sa`), and a new password. Only the migration command uses it |
+| `SECRET_<NAME>_DB_MIGRATION_LOGIN`, `SECRET_<NAME>_DB_MIGRATION_PASSWORD` | (T1-4) For demo and testcustomer: each database's migration login, a name of its own such as `pos_demo_migrate` (not its app login, never `sa`), and a new password. Only the migration command uses it |
 
 Every T1-1 password: 8+ characters, 3 of upper case, lower case, digits and symbols, no single quote, each one
 different. Leave the rest blank for the defaults (written next to each setting). `stack.env` is git-ignored: never commit it,
@@ -63,10 +66,10 @@ never paste its values into a ticket or chat.
 need the names in the hosts file. As administrator, add one line to `C:\Windows\System32\drivers\etc\hosts`:
 
 ```
-127.0.0.1 beaconculinary.pos.localhost testcustomer.pos.localhost
+127.0.0.1 demo.pos.localhost testcustomer.pos.localhost
 ```
 
-(One command, in an administrator PowerShell: `Add-Content $env:windir\System32\drivers\etc\hosts "`n127.0.0.1 beaconculinary.pos.localhost testcustomer.pos.localhost"`.)
+(One command, in an administrator PowerShell: `Add-Content $env:windir\System32\drivers\etc\hosts "`n127.0.0.1 demo.pos.localhost testcustomer.pos.localhost"`.)
 Each customer made later with `new-customer.ps1` gets its name added to that line.
 
 **3. Start it.**
@@ -76,7 +79,7 @@ Each customer made later with `new-customer.ps1` gets its name added to that lin
 ```
 
 The first run takes a few minutes: it downloads the images, builds the jar and the backend image, starts SQL
-Server, creates `beaconculinary` (all 114 migrations, V1 to V116, with the demo data) and `testcustomer` (the T0-7
+Server, creates `demo` (all 114 migrations, V1 to V116, with the demo data) and `testcustomer` (the T0-7
 procedure: baseline, starter template, first admin). **The first admin's invite link is printed in this window
 only:** to sign in to `testcustomer` later, open it before it expires (72 hours), or run `reset.ps1 -Customer
 testcustomer` for a new one. Don't record this window (no `Start-Transcript`; delete any transcript policy makes).
@@ -85,7 +88,7 @@ testcustomer` for a new one. Don't record this window (no `Start-Transcript`; de
 the `caddy-data` volume. Trust its root for your Windows user (no administrator rights; Windows asks you to confirm):
 
 ```powershell
-docker cp beacon-devstack-caddy-1:/data/caddy/pki/authorities/local/root.crt $env:TEMP\caddy-local-root.crt
+docker cp pos-devstack-caddy-1:/data/caddy/pki/authorities/local/root.crt $env:TEMP\caddy-local-root.crt
 Import-Certificate -FilePath $env:TEMP\caddy-local-root.crt -CertStoreLocation Cert:\CurrentUser\Root
 Remove-Item $env:TEMP\caddy-local-root.crt
 ```
@@ -110,7 +113,20 @@ don't copy the volume elsewhere.
 .\devstack\scripts\smoke.ps1       # the end-to-end check (about 2 minutes; -Quick: about 10 seconds)
 ```
 
-Then open `https://beaconculinary.pos.localhost/` (with the frontend) or `https://beaconculinary.pos.localhost/api/health`.
+Then open `https://demo.pos.localhost/` (with the frontend) or `https://demo.pos.localhost/api/health`.
+
+**Moving an existing stack over (2026-11-27).** The demo customer was `beaconculinary` and the Compose project
+`beacon-devstack`; they are now `demo` and `pos-devstack`. Once, before using the new scripts:
+
+1. Remove the old project with its volumes and images (it holds the old `beaconculinary` database, and the ports and
+   subnet the new project needs): `docker compose -p beacon-devstack down -v --rmi local`.
+2. Rename the four keys in `devstack/stack.env` (values unchanged, nothing printed):
+   `(Get-Content devstack/stack.env) -replace '^SECRET_BEACONCULINARY_', 'SECRET_DEMO_' | Set-Content devstack/stack.env -Encoding ascii`.
+3. Add `demo.pos.localhost` to the hosts file (step 2 above).
+4. Delete `devstack/.state/snapshot-beaconculinary.json`.
+5. `.\devstack\scripts\up.ps1`, then trust Caddy's new root (step 4 above: the certificate volume is new too).
+
+With `SQL_MODE=host` the old database is on your own server: a full `reset.ps1` drops it (section 8).
 
 ## 3. Daily use
 
@@ -149,7 +165,7 @@ which meals a database doesn't have (a new customer's starts without them). A re
 
 - `container` (default): built from the frontend repository's `Dockerfile` (T1-L0-FE provides it). Since T1-0d the
   app calls `/api` on its own origin and no API address is built in: one image,
-  `beacon-devstack/frontend`, for every customer, and switching customer reuses it. (T1-10) Its one build argument,
+  `pos-devstack/frontend`, for every customer, and switching customer reuses it. (T1-10) Its one build argument,
   `POS_APP_BUILD_ID`, names the commit it was built from: `up.ps1` works it out from `FRONTEND_REPO`'s git
   (`<version>-<short commit>[-dirty]-<time>`; the image can't see `.git`, so without it the id says `nogit`), and
   check-all compares it with the frontend's HEAD. Its build runs
@@ -158,7 +174,7 @@ which meals a database doesn't have (a new customer's starts without them). A re
 - `host`: hot reload. Run `npm run dev` yourself in the frontend repository, with no API setting (remove any old
   `NEXT_PUBLIC_AUTH_API_URL` from its `.env.local`: nothing reads it). Caddy sends pages to
   `host.docker.internal:3000` and `/api` straight to the backend, which runs with `COOKIE_PATHPREFIX=/api`, so the
-  refresh cookie's path is `/api/auth/refresh`. Open `https://beaconculinary.pos.localhost/`, not `localhost:3000`,
+  refresh cookie's path is `/api/auth/refresh`. Open `https://demo.pos.localhost/`, not `localhost:3000`,
   so the browser sees the same origin and cookies as in production.
 - `none`: the API only.
 
@@ -192,37 +208,27 @@ stack's containers before the backend tests (the suite uses your own SQL Server)
 It prints the commit it runs on and the free memory, and fails if HEAD moves during the run. Run it from a terminal;
 a Claude Code background command can be stopped when memory runs low.
 
-## 4. Multi mode (the default) and single mode
+## 4. Every customer at its own address
 
-**Multi mode (T1-3, `TENANCY_MODE` blank or `multi`):** every customer at its own address at the same time,
-`https://beaconculinary.pos.localhost` and `https://testcustomer.pos.localhost`. The backend works out the customer
+T1-3: every customer at its own address at the same time,
+`https://demo.pos.localhost` and `https://testcustomer.pos.localhost`. The backend works out the customer
 from the address (`docs/2026-11-25-customer-from-address.md`) and uses that customer's own database. An address no
 customer has answers 404 with an empty body.
 
-**Single mode** serves one database, `ACTIVE_CUSTOMER` (default `beaconculinary`); any other `*.pos.localhost`
-answers 503 "not the active customer" at Caddy:
-
-```powershell
-.\devstack\scripts\up.ps1 -TenancyMode single                         # this run only
-.\devstack\scripts\up.ps1 -TenancyMode single -Customer testcustomer  # another customer
-# or set TENANCY_MODE=single (and ACTIVE_CUSTOMER) in devstack\stack.env
-```
-
-The frontend image is the same for every customer, so switching reuses it. The databases stay as they are.
+The frontend image is the same for every customer.
 
 | Database | Built by | Contents |
 |---|---|---|
-| `beaconculinary` | Created empty, then every migration in `db/migration` by the migration command (T1-4) | As today's dev database: the demo menu, stock and accounts |
+| `demo` | Created empty, then every migration in `db/migration` by the migration command (T1-4) | As today's dev database: the demo menu, stock and accounts. Its name in the platform database is "Demo Canteen" (until 2026-11-27 this customer was `beaconculinary`, a name now kept free for the real customer) |
 | `testcustomer` | `scripts/new-customer-database.ps1` (T0-7): `NewDatabaseCommand --starter`, then `FirstAdminCommand` | The baseline, the required data, the starter template, one admin (invite only) |
 | `new-customer.ps1 <name>` | The same as `testcustomer` | The same, first admin `admin@<name>.test` |
 
-The backend always runs with `APP_FLYWAY_INCLUDEBASELINE=true`: a full-history database ignores the baseline and a
-T0-7 database needs it, so both validate. Every database exists before the backend starts, so the backend never
-builds one itself.
+The backend runs no migrations: every customer database exists and is updated by the migration command before the
+backend starts (full history for demo, the baseline for testcustomer).
 
 **The platform database (T1-1).** `up.ps1` also creates `pos_platform`, gives each customer database its own
-logins and registers every customer as `<name>.pos.localhost`; `status.ps1` lists them, and in multi mode the
-customers the backend has served. Details: `docs/2026-11-24-platform-database.md`.
+logins and registers every customer as `<name>.pos.localhost`; `status.ps1` lists them, and the customers the
+backend has served. Details: `docs/2026-11-24-platform-database.md`.
 
 **Customer migrations (T1-4).** Each customer database has two logins: the backend's app login (read, write and
 execute only) and a migration login (`db_owner`). Before the backend starts, `up.ps1` runs `MigrateCustomersCommand`
@@ -230,15 +236,15 @@ in a Java container on the stack network; it updates every customer database and
 A customer it couldn't update answers 503 `CUSTOMER_UNAVAILABLE` until fixed; `status.ps1` shows each schema version
 and last update. How to prove a failure by hand: `docs/2026-11-26-customer-migrations.md`, section 7.
 
-**Smoke accounts (T1-3).** Each customer other than beaconculinary gets `smoke@<name>.test` with `SMOKE_PASSWORD`,
+**Smoke accounts (T1-3).** Each customer other than demo gets `smoke@<name>.test` with `SMOKE_PASSWORD`,
 made by `up.ps1` and `new-customer.ps1` when its database is, and again after `reset.ps1`. The invite link is
 captured, never shown. Because of it, the real first admin's `FirstAdminCommand` then needs `--force --reason`.
 
 ## 5. Logs
 
 ```powershell
-docker compose -p beacon-devstack logs -f backend      # or caddy, sql, frontend
-docker logs beacon-devstack-backend-1 --since 10m
+docker compose -p pos-devstack logs -f backend      # or caddy, sql, frontend
+docker logs pos-devstack-backend-1 --since 10m
 ```
 
 The backend runs the default profile (text lines; the demo accounts can sign in). Each request line ends with
@@ -254,11 +260,11 @@ only while the stack runs, and `reset.ps1` / `down.ps1 -Volumes` replace or dele
 
 ## 6. The smoke check
 
-`smoke.ps1` checks, through the gateway and as a browser would. In multi mode it checks beaconculinary and
-testcustomer in one run (beaconculinary with `SMOKE_EMAIL`, testcustomer with its smoke account), each at its own
-address; the 2-minute hold is at the first customer only. Also in multi mode: while one customer's order is placed,
+`smoke.ps1` checks, through the gateway and as a browser would. It checks demo and
+testcustomer in one run (demo with `SMOKE_EMAIL`, testcustomer with its smoke account), each at its own
+address; the 2-minute hold is at the first customer only. Also: while one customer's order is placed,
 the other customer's kitchen stream receives nothing, and `nobody.pos.localhost` (a forged Host through Caddy)
-answers 404 with an empty body on `/api/health` and `/api/public/board/today`. And (T1-5) beaconculinary's token
+answers 404 with an empty body on `/api/health` and `/api/public/board/today`. And (T1-5) demo's token
 presented at testcustomer answers 401 `TENANT_MISMATCH`; (T1-10) so does its refresh cookie, and its order asked for
 by id at testcustomer is never its own.
 (T1-10) At each customer, `/api/pos/till-status` reports `offlineEnabled: true`: the stack turns offline selling on.
@@ -267,7 +273,7 @@ by id at testcustomer is never its own.
 2. Password sign-in sets the `refreshToken` cookie `Secure; HttpOnly; SameSite=Lax; Path=/api/auth/refresh` (T1-5), and
    `POST /api/auth/refresh` with it returns a new token (the cookie's path matches the address the browser calls).
 3. Its own `X-Request-Id` comes back, and the backend's log line for that request shows
-   `host=beaconculinary.pos.localhost`.
+   `host=demo.pos.localhost`.
 4. The kitchen stream (`/api/kitchen/orders/stream`) delivers the event of an order placed through the API within
    5 seconds, stays open 2 minutes, and then still delivers the next event (the order moved to `IN_PROGRESS`).
 5. Only with `-QuietHoldMinutes 6` (not the default run): a second kitchen stream with no orders stays open through
@@ -276,7 +282,7 @@ by id at testcustomer is never its own.
 The order is a real cash sale of one kitchen item on the till's open shift (the check opens one with a zero
 float if none is open, and closes it again). The demo data has nothing the till can sell straight away (its set
 meals are only planned, and it has no light meals), so the first run adds an always-on light meal, "Smoke check
-item", through the admin API; later runs reuse it. The sale and the item stay in `beaconculinary` until a reset. Tokens, cookies
+item", through the admin API; later runs reuse it. The sale and the item stay in `demo` until a reset. Tokens, cookies
 and passwords are never printed. Exit code 0 when all pass.
 
 ## 7. What the backend trusts from the gateway
@@ -315,9 +321,10 @@ Set `SQL_MODE=host`, `SQL_USER` and `SQL_PASSWORD` (a SQL login allowed to creat
 `SQL_HOST_INSTANCE_PORT`. Your server needs TCP/IP on (SQL Server Configuration Manager) and SQL Server
 authentication allowed. The containers reach it as `host.docker.internal`. The databases are still created with
 `COLLATE SQL_Latin1_General_CP1_CI_AS`, whatever your server's default (often `Latin1_General_CI_AS`).
-`reset.ps1` drops only the stack's databases (`beaconculinary`, `testcustomer` and those made with
-`new-customer.ps1`); it never touches others such as `BeaconculinaryTest`. Don't point it at a server whose
-`beaconculinary` database you want to keep.
+`reset.ps1` drops only the stack's databases (`demo`, `testcustomer` and those made with
+`new-customer.ps1`); it never touches others such as the test suite's `PosTest`. Don't point it at a server whose
+`demo` database you want to keep. A full reset also drops a leftover `beaconculinary` database (the demo customer's
+old name) and the logins only it uses, after the same confirmation, saying so first; nothing when there is none.
 
 ## 9. Troubleshooting
 
@@ -325,16 +332,15 @@ authentication allowed. The containers reach it as `host.docker.internal`. The d
 |---|---|
 | Browser: "Your connection is not private" | Caddy's root isn't trusted, or an old root is (after `down.ps1 -Volumes`). Section 2 step 4: remove, then import again. Restart the browser |
 | `status.ps1`: name doesn't resolve | The hosts-file line is missing or misspelt (section 2 step 2). `ipconfig /flushdns` after editing |
-| `up.ps1`: "Port 443 is in use" | IIS, IIS Express, Skype or another proxy holds it. Find it: `Get-NetTCPConnection -LocalPort 443 -State Listen \| Select OwningProcess` then `Get-Process -Id <id>`. Stop it, or set `HTTPS_PORT=8443` (and `HTTP_PORT=8080`): addresses become `https://beaconculinary.pos.localhost:8443` |
+| `up.ps1`: "Port 443 is in use" | IIS, IIS Express, Skype or another proxy holds it. Find it: `Get-NetTCPConnection -LocalPort 443 -State Listen \| Select OwningProcess` then `Get-Process -Id <id>`. Stop it, or set `HTTPS_PORT=8443` (and `HTTP_PORT=8080`): addresses become `https://demo.pos.localhost:8443` (invite links then need the port added by hand) |
 | `up.ps1`: "Port 14333 is in use" | Set `SQL_HOST_PORT` to another port |
 | "Docker Desktop is not running" | Start it and wait for "Engine running" |
-| 503 "not the active customer" | Single mode: that customer isn't the one being served (section 4) |
-| 404 with an empty body | No customer has that address (multi mode): check the name, and `status.ps1` for the registered customers |
+| 404 with an empty body | No customer has that address: check the name, and `status.ps1` for the registered customers |
 | 503 `CUSTOMER_SUSPENDED` | The customer is suspended in the platform database (`TenantRegisterCommand activate`) |
 | 502 on pages, `/api` fine | No frontend: no `Dockerfile` in `FRONTEND_REPO` yet, or `FRONTEND_MODE=host` without `npm run dev` running |
-| Backend not healthy | `docker compose -p beacon-devstack logs backend`. Common: a wrong `SQL_PASSWORD` after the SQL volume was created with another one (the volume keeps the first; `down.ps1 -Volumes` starts again) |
+| Backend not healthy | `docker compose -p pos-devstack logs backend`. Common: a wrong `SQL_PASSWORD` after the SQL volume was created with another one (the volume keeps the first; `down.ps1 -Volumes` starts again) |
 | Smoke: sign-in fails | `SMOKE_EMAIL` / `SMOKE_PASSWORD` don't match an ADMIN in the active customer's database |
-| Smoke: "no light-meals category to add one to" | The active customer has no active light-meals category to put the smoke item in: run it against `beaconculinary` |
+| Smoke: "no light-meals category to add one to" | The active customer has no active light-meals category to put the smoke item in: run it against `demo` |
 | "PLATFORM_DB_PASSWORD is not set" or "SECRET_..._DB_LOGIN is not set" | T1-1 settings missing from `stack.env` (section 2). The scripts check them before changing anything |
 | "SECRET_..._DB_MIGRATION_LOGIN is not set" | T1-4 settings missing from `stack.env` (section 2) |
 | 503 `CUSTOMER_UNAVAILABLE` | The customer is MIGRATION_FAILED, or its database is behind the backend's schema: read `up.ps1`'s migration table or `status.ps1`, fix the cause, run `up.ps1` again |

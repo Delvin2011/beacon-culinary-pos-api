@@ -8,11 +8,11 @@
         <version>3.4.1</version>
         <relativePath/> <!-- lookup parent from repository -->
     </parent>
-    <groupId>com.beaconculinary</groupId>
-    <artifactId>beacon-culinary-api</artifactId>
+    <groupId>com.optimumscs</groupId>
+    <artifactId>pos-api</artifactId>
     <version>1.0.0</version>
-    <name>beacon-culinary-api</name>
-    <description>beacon-culinary-api</description>
+    <name>pos-api</name>
+    <description>pos-api</description>
     <url/>
     <licenses>
         <license/>

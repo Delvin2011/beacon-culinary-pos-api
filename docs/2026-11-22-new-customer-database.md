@@ -16,19 +16,9 @@ Both have the same schema (`BaselineSchemaIntegrationTests` proves it). Every fu
 unchanged.
 
 **How Flyway decides.** A `B` (baseline) migration runs only on an empty database, and only when its folder is in
-Flyway's locations. Databases with history ignore it. The app adds `db/baseline` to its locations when
-**`app.flyway.include-baseline`** is true (env `APP_FLYWAY_INCLUDEBASELINE`; `FlywayBaselineLocation`):
-
-| Where | `app.flyway.include-baseline` | An empty database gets |
-|---|---|---|
-| `prod` profile (`application-prod.yaml`) | true | The baseline |
-| Default (`application.yaml`), and pinned off in the tests | false | Every migration from V1, with the demo data the tests use |
-| `NewDatabaseCommand` | (always reads `db/baseline`) | The baseline |
-
-A database built from the baseline **needs the setting on** wherever the app runs Flyway against it; without it,
-Flyway stops the app with "Detected applied migration not resolved locally: 116". The setting isn't tied to a
-profile: a test customer on dev, for example, runs with `APP_FLYWAY_INCLUDEBASELINE=true` and, because the `dev`
-profile turns Flyway off, `SPRING_FLYWAY_ENABLED=true` (otherwise later migrations are never applied there).
+Flyway's locations. Databases with history ignore it. The app itself runs no migrations: `NewDatabaseCommand` and the
+customer migration command (`MigrateCustomersCommand`, docs/2026-11-26-customer-migrations.md) read both `db/migration`
+and `db/baseline`, so an empty database gets the baseline and a database built from it validates.
 
 `baseline-on-migrate` is **off** everywhere. A database that has tables but no `flyway_schema_history` now stops
 the app instead of being marked as migrated.
@@ -40,7 +30,7 @@ the app instead of being marked as migrated.
 - An **empty** Azure SQL database for the customer, **with the collation `SQL_Latin1_General_CP1_CI_AS`** (below),
   and a login that can create tables in it.
 - An Azure SQL firewall rule for your workstation's address (remove it afterwards).
-- The app jar of the version being deployed (`target/beacon-culinary-api-<version>.jar`), Java 17, PowerShell.
+- The app jar of the version being deployed (`target/pos-api-<version>.jar`), Java 17, PowerShell.
 - The first admin's name and email, and the address staff will open the frontend at.
 - Run everything from **your own workstation**, not from the Azure container's console (its output is collected into
   the logs, and the first admin's link would end up there).
@@ -79,7 +69,7 @@ example to match an existing customer), pass `-Collation <name>` to the script (
 ```powershell
 $env:SPRING_DATASOURCE_URL = 'jdbc:sqlserver://<server>.database.windows.net:1433;databaseName=<db>;encrypt=true'
 $env:SPRING_DATASOURCE_USERNAME = '<operator login>'
-.\scripts\new-customer-database.ps1 -Jar .\beacon-culinary-api-<version>.jar `
+.\scripts\new-customer-database.ps1 -Jar .\pos-api-<version>.jar `
     -Name 'Thandi Mokoena' -Email 'thandi@customer.co.za' -BaseUrl 'https://pos.customer.co.za' -Starter
 ```
 
@@ -107,8 +97,9 @@ own (T0-6a runbook, section 3).
 
 **After**
 
-1. Point the customer's app at the database and start it with `SPRING_PROFILES_ACTIVE=prod` (which turns
-   `app.flyway.include-baseline` on; see section 1). The startup log says `Demo accounts: none active; demo guard on`.
+1. Register the customer (`TenantRegisterCommand register`, docs/2026-11-24-platform-database.md) and run the
+   migration command; the app, under `SPRING_PROFILES_ACTIVE=prod`, then serves it at its address. Its first
+   connection logs `Demo accounts: none active; demo guard on`.
 2. The first admin accepts their link and does the onboarding settings (go-live checklist item 15): receipt
    settings and business name, VAT, first trading day, meal periods, stock locations (rename Main Store and
    Kitchen), then staff by invite link.
@@ -117,7 +108,7 @@ own (T0-6a runbook, section 3).
 The commands can also be run on their own:
 
 ```
-java -cp <jar> -Dloader.main=com.beaconculinary.api.ops.NewDatabaseCommand \
+java -cp <jar> -Dloader.main=com.optimumscs.pos.ops.NewDatabaseCommand \
      org.springframework.boot.loader.launch.PropertiesLauncher [--starter] [--collation NAME]
 ```
 
@@ -191,8 +182,7 @@ there is no separate demo script.
 |---|---|
 | `BaselineSchemaIntegrationTests` | A baseline-built database and a fully migrated one have identical schemas: tables, columns (type, nullability, identity, computed, default), keys, checks, foreign keys, indexes with filters, views and triggers. Fails with both sides listed |
 | `NewDatabaseIntegrationTests` | Only the REQUIRED rows; no demo data or legacy tables; the starter optional and safe twice; a later migration applies on top of both kinds; a non-empty database refused; no connection details printed |
-| `BaselineSmokeIntegrationTests` | The app trades on a new database (with `app.flyway.include-baseline` on): first admin, invite, sign-in, plan a meal, open a shift, sell |
-| `FlywayBaselineLocationTest` | The setting adds `db/baseline` once, and only when on |
+| `BaselineSmokeIntegrationTests` | The app trades on a new database, served as a customer: first admin, invite, sign-in, plan a meal, open a shift, sell |
 | `NewCustomerDatabaseScriptTest` | Runs `scripts/tests/new-customer-database.tests.ps1`: the script's exit codes on every path, and that a password it asked for is cleared on failure as well as success (Windows only) |
 
 They create and drop their own throwaway databases (`T07…Test`) on the test server, so the test login needs
@@ -227,7 +217,7 @@ SELECT DB_NAME() AS [database],
 | Database | Collation |
 |---|---|
 | Local server default, `master` | `Latin1_General_CI_AS` |
-| `BeaconculinaryTest` (the test suite) | `Latin1_General_CI_AS` |
+| `PosTest` (the test suite; `BeaconculinaryTest` before 2026-11-27) | `Latin1_General_CI_AS` |
 | `Beaconculinary181026` (local dev) | `SQL_Latin1_General_CP1_CI_AS` |
 | Azure SQL default for new databases | `SQL_Latin1_General_CP1_CI_AS` |
 | Beacon Culinary's production database (Azure) | to be checked with the query above |
