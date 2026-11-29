@@ -86,7 +86,9 @@ $code = Invoke-MigrateCustomers $config $migrateArgs
 if ($code -ne 0) { throw "The customer migration command failed (exit code $code, above)." }
 
 Write-Step 'Starting the backend'
-Invoke-Compose start backend
+# up, not start: a setting changed in stack.env since the container was made (a customer's login, for one) reaches the
+# backend only in a new container; compose makes one when the settings differ. --no-build: a reset builds nothing.
+Invoke-Compose up -d --no-build backend
 Wait-BackendHealthy $config
 
 # T1-3: the reset customers' smoke accounts (their databases are new).
