@@ -317,7 +317,9 @@ try {
         $order = Invoke-Api 'POST' '/api/orders' $orderBody $token
         if ($order.Status -notin 200, 201 -or -not $order.Json) { Add-Result "${label}order" $false (Describe $order); throw 'Stopping.' }
         $orderId = [long]$order.Json.id
-        $placed[$name] = @{ Id = $orderId; Receipt = [string]$order.Json.receiptNumber }
+        # T1-10: the receipt number (yyyyMMdd-NNNN) and the creation time together identify this order: another
+        # customer's own first order of the day has the same receipt number (each customer numbers from 1).
+        $placed[$name] = @{ Id = $orderId; Receipt = [string]$order.Json.receiptNumber; CreatedAt = [string]$order.Json.createdAt }
         $took = Wait-StreamEvent $own $orderId 5 $placedAt
         Add-Result "${label}stream event" ($took -ge 0) $(if ($took -ge 0) { "order $orderId ($($item.name)) arrived in {0:N2} s" -f $took } elseif ($took -eq -2) { 'the stream closed' } else { 'no event within 5 s (buffered?)' })
         foreach ($other in $watches.Keys) {
@@ -393,7 +395,8 @@ try {
             $script:base = Get-CustomerUrl $config $customers[1]
             $mine = $placed[$customers[0]]
             $byId = Invoke-Api 'GET' "/api/orders/$($mine.Id)" $null $tokens[$customers[1]]
-            $theirs = $byId.Status -eq 200 -and $byId.Json -and [string]$byId.Json.receiptNumber -eq $mine.Receipt
+            $theirs = $byId.Status -eq 200 -and $byId.Json -and [string]$byId.Json.receiptNumber -eq $mine.Receipt -and
+                [string]$byId.Json.createdAt -eq $mine.CreatedAt
             Add-Result "$($customers[0]) order $($mine.Id) at $($customers[1])" ($byId.Status -in 200, 404 -and -not $theirs) $(if ($theirs) { "returned $($customers[0])'s order" } elseif ($byId.Status -eq 404) { 'HTTP 404' } else { "HTTP $($byId.Status): $($customers[1])'s own order with that id" })
         }
         Write-Step 'An unknown address'
