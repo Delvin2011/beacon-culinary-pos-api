@@ -20,6 +20,7 @@ import org.springframework.boot.web.server.Cookie.SameSite;
 import org.springframework.boot.web.servlet.server.Session.SessionTrackingMode;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockHttpSession;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
@@ -45,6 +46,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.redirectedUrl;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
@@ -59,7 +61,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
         "app.portal.base-url=https://" + PortalSignInIntegrationTests.PORTAL,
         "app.portal.entra.tenant-id=" + MockEntra.TENANT,
         "app.portal.entra.client-id=" + MockEntra.CLIENT_ID,
-        "SECRET_PORTAL_ENTRA_CLIENT_SECRET=" + PortalSignInIntegrationTests.CLIENT_SECRET})
+        "SECRET_PORTAL_ENTRA_CLIENT_SECRET=" + PortalSignInIntegrationTests.CLIENT_SECRET,
+        // As on the stack and in Azure: the gateway removes /api, so the API's addresses carry it and the pages don't.
+        "cookie.path-prefix=/api"})
 @AutoConfigureMockMvc
 @Import(ClockTestConfig.class)
 @ExtendWith(OutputCaptureExtension.class)
@@ -105,7 +109,7 @@ class PortalSignInIntegrationTests {
 
         assertThat(signIn.authorize()).containsEntry("client_id", MockEntra.CLIENT_ID)
                 .containsEntry("response_type", "code").containsEntry("code_challenge_method", "S256")
-                .containsEntry("redirect_uri", "https://" + PORTAL + "/portal/login/oauth2/code/entra")
+                .containsEntry("redirect_uri", "https://" + PORTAL + "/api/portal/login/oauth2/code/entra")
                 .containsKeys("state", "nonce", "code_challenge").doesNotContainKey("prompt");
         assertThat(signIn.callback().getResponse().getRedirectedUrl()).isEqualTo("https://" + PORTAL + "/");
 
@@ -113,7 +117,7 @@ class PortalSignInIntegrationTests {
         var token = ENTRA.lastTokenRequest();
         assertThat(token).containsEntry("grant_type", "authorization_code").containsEntry("code", CODE)
                 .containsEntry("client_id", MockEntra.CLIENT_ID).containsEntry("client_secret", CLIENT_SECRET)
-                .containsEntry("redirect_uri", "https://" + PORTAL + "/portal/login/oauth2/code/entra");
+                .containsEntry("redirect_uri", "https://" + PORTAL + "/api/portal/login/oauth2/code/entra");
         assertThat(s256(token.get("code_verifier"))).isEqualTo(signIn.authorize().get("code_challenge"));
 
         var me = mvc.perform(portal(get("/portal/me")).session(signIn.session())).andExpect(status().isOk())
@@ -139,8 +143,6 @@ class PortalSignInIntegrationTests {
         assertThat(signIn.callback().getResponse().getRedirectedUrl())
                 .isEqualTo("https://" + PORTAL + "/portal/not-authorised");
         mvc.perform(portal(get("/portal/me")).session(signIn.session())).andExpect(status().isUnauthorized());
-        var page = mvc.perform(portal(get("/portal/not-authorised"))).andExpect(status().isForbidden()).andReturn();
-        assertThat(page.getResponse().getContentAsString()).contains("isn't authorised").doesNotContain("Ann");
 
         assertThat(rows()).singleElement().satisfies(row -> {
             assertThat(row.action()).isEqualTo(OperatorAudit.SIGN_IN_REFUSED);
@@ -239,7 +241,7 @@ class PortalSignInIntegrationTests {
     }
 
     @Test
-    void signOut_needsTheCsrfToken_endsTheSession_andSignsOutAtEntra() throws Exception {
+    void signOut_aFormPostWithTheCsrfField_endsTheSession_signsOutAtEntra_andReturnsToTheSignInPage() throws Exception {
         var session = signIn(operator()).session();
         var xsrf = mvc.perform(portal(get("/portal/me")).session(session)).andReturn().getResponse()
                 .getCookie("XSRF-TOKEN");
@@ -247,14 +249,39 @@ class PortalSignInIntegrationTests {
         mvc.perform(portal(post("/portal/logout")).session(session)).andExpect(status().isForbidden());
         assertThat(session.isInvalid()).isFalse();
 
+        // The portal's sign-out button: a plain form, the token in its _csrf field (no header).
         var out = mvc.perform(portal(post("/portal/logout")).session(session).cookie(xsrf)
-                .header("X-XSRF-TOKEN", xsrf.getValue())).andExpect(status().isFound()).andReturn();
+                .contentType(MediaType.APPLICATION_FORM_URLENCODED).param("_csrf", xsrf.getValue()))
+                .andExpect(status().isFound()).andReturn();
         var location = out.getResponse().getRedirectedUrl();
         assertThat(location).startsWith(ENTRA.authority() + "/" + MockEntra.TENANT + "/oauth2/v2.0/logout?");
-        assertThat(query(location)).containsEntry("post_logout_redirect_uri", "https://" + PORTAL + "/");
+        assertThat(query(location)).containsEntry("post_logout_redirect_uri", "https://" + PORTAL + "/portal/sign-in");
         assertThat(session.isInvalid()).isTrue();
         assertThat(rows()).extracting(OperatorAudit.Entry::action)
                 .containsExactly(OperatorAudit.SIGN_OUT, OperatorAudit.SIGN_IN);
+    }
+
+    @Test
+    void signOut_withNoSession_goesStraightToTheSignInPage() throws Exception {
+        // As a browser whose session has ended: the XSRF-TOKEN cookie, and its value in the form's _csrf field.
+        mvc.perform(portal(post("/portal/logout")).cookie(new jakarta.servlet.http.Cookie("XSRF-TOKEN", "token-after-expiry"))
+                        .contentType(MediaType.APPLICATION_FORM_URLENCODED).param("_csrf", "token-after-expiry"))
+                .andExpect(status().isFound())
+                .andExpect(redirectedUrl("https://" + PORTAL + "/portal/sign-in"));
+        assertThat(rows()).as("no one signed out").isEmpty();
+    }
+
+    @Test
+    void theCsrfCookie_isHostOnlySecureAndReadable_onPathRoot() throws Exception {
+        var session = signIn(operator()).session();
+        var xsrf = mvc.perform(portal(get("/portal/me")).session(session)).andReturn().getResponse()
+                .getCookie("XSRF-TOKEN");
+
+        assertThat(xsrf).isNotNull();
+        assertThat(xsrf.getPath()).isEqualTo("/");
+        assertThat(xsrf.getSecure()).isTrue();
+        assertThat(xsrf.isHttpOnly()).as("the portal's pages read it").isFalse();
+        assertThat(xsrf.getDomain()).as("host-only").isNull();
     }
 
     @Test
@@ -280,7 +307,7 @@ class PortalSignInIntegrationTests {
         assertThat(session.getCookie().getHttpOnly()).isTrue();
         assertThat(session.getCookie().getSecure()).isTrue();
         assertThat(session.getCookie().getSameSite()).isEqualTo(SameSite.LAX);
-        assertThat(session.getCookie().getPath()).isEqualTo("/portal");
+        assertThat(session.getCookie().getPath()).isEqualTo("/api/portal");
         assertThat(session.getCookie().getDomain()).as("host-only").isNull();
         assertThat(session.getTrackingModes()).containsExactly(SessionTrackingMode.COOKIE);
         assertThat(session.getTimeout()).isEqualTo(Duration.ofMinutes(30));

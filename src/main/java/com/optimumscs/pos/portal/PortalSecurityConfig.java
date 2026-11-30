@@ -50,7 +50,9 @@ public class PortalSecurityConfig {
     static final String REGISTRATION = "entra";
     static final String AUTHORIZATION_BASE = "/portal/oauth2/authorization";
     static final String CALLBACK = "/portal/login/oauth2/code/";
-    static final String NOT_AUTHORISED = "/portal/not-authorised";
+    /** The frontend's pages at the portal's address (not the API): where a refused sign-in and a sign-out land. */
+    static final String NOT_AUTHORISED_PAGE = "/portal/not-authorised";
+    static final String SIGN_IN_PAGE = "/portal/sign-in";
     static final String LOGOUT = "/portal/logout";
 
     /** Built here, not from spring.security.oauth2.* properties: no metadata fetch at start-up, the secret from SecretResolver. */
@@ -83,15 +85,16 @@ public class PortalSecurityConfig {
     @Bean
     @Order(1)
     SecurityFilterChain portalChain(HttpSecurity http, PortalProperties portal, ClientRegistrationRepository registrations,
-                                    PortalOperators operators, Clock clock,
-                                    @Value("${cookie.path-prefix:}") String pathPrefix) throws Exception {
-        // XSRF-TOKEN, readable by the portal's frontend, echoed as X-XSRF-TOKEN on every write.
+                                    PortalOperators operators, Clock clock) throws Exception {
+        // XSRF-TOKEN: host-only, Secure, readable by the portal's pages (Path=/, as Spring's standard repository), sent
+        // back as X-XSRF-TOKEN or a form's _csrf field on every write.
         var csrfTokens = CookieCsrfTokenRepository.withHttpOnlyFalse();
-        csrfTokens.setCookiePath(pathPrefix + "/portal");
+        csrfTokens.setCookiePath("/");
         csrfTokens.setCookieCustomizer(cookie -> cookie.secure(true).sameSite("Lax"));
         var signOut = new OidcClientInitiatedLogoutSuccessHandler(registrations);
-        signOut.setPostLogoutRedirectUri(portal.getBaseUrl() + "/");
-        signOut.setDefaultTargetUrl(portal.getBaseUrl() + "/");
+        // Back to the portal's sign-in page; Entra returns only to a registered address (the doc, section 3).
+        signOut.setPostLogoutRedirectUri(portal.getBaseUrl() + SIGN_IN_PAGE);
+        signOut.setDefaultTargetUrl(portal.getBaseUrl() + SIGN_IN_PAGE);
 
         http.securityMatcher(request -> Boolean.TRUE.equals(request.getAttribute(CustomerResolutionFilter.PORTAL_ATTRIBUTE)))
             .cors(c -> c.configurationSource(portalCors(portal.getBaseUrl())))
@@ -100,7 +103,7 @@ public class PortalSecurityConfig {
             // An anonymous probe makes no session.
             .requestCache(c -> c.requestCache(new NullRequestCache()))
             .authorizeHttpRequests(c -> c
-                    .requestMatchers(AUTHORIZATION_BASE + "/**", CALLBACK + "*", NOT_AUTHORISED).permitAll()
+                    .requestMatchers(AUTHORIZATION_BASE + "/**", CALLBACK + "*").permitAll()
                     .anyRequest().hasRole(PortalOperators.ROLE))
             .oauth2Login(c -> c
                     .loginPage(AUTHORIZATION_BASE + "/" + REGISTRATION)
@@ -113,7 +116,7 @@ public class PortalSecurityConfig {
                     })
                     .failureHandler((request, response, exception) -> {
                         operators.signInFailed(exception);
-                        response.sendRedirect(portal.getBaseUrl() + pathPrefix + NOT_AUTHORISED);
+                        response.sendRedirect(portal.getBaseUrl() + NOT_AUTHORISED_PAGE);
                     }))
             // POST, CSRF-protected; the session ends here, then Entra's own sign-out.
             .logout(c -> c.logoutUrl(LOGOUT)

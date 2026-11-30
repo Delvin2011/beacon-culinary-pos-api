@@ -2,6 +2,7 @@ package com.optimumscs.pos.ops;
 
 import com.optimumscs.pos.tenancy.Customer;
 import com.optimumscs.pos.tenancy.CustomerDirectory;
+import com.optimumscs.pos.tenancy.CustomerNames;
 import com.optimumscs.pos.tenancy.CustomerStatus;
 import com.optimumscs.pos.tenancy.PlatformDatabase;
 import com.optimumscs.pos.tenancy.secrets.MissingSecretException;
@@ -132,7 +133,7 @@ public final class MigrateCustomersCommand {
                 dryRun = true;
             } else if ("--customer".equals(args[i]) && i + 1 < args.length && only == null) {
                 only = args[++i].trim();
-                if (!SLUG.matcher(only).matches()) {
+                if (!SLUG.matcher(only).matches() || CustomerNames.isReserved(only)) {
                     return usage("--customer must be a customer's slug (3-40 lower-case letters, digits and hyphens).");
                 }
             } else {

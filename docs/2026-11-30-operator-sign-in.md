@@ -29,7 +29,8 @@ Browser                             Backend (the portal's security chain)       
   token's `iss` to be exactly `https://login.microsoftonline.com/<tenant-id>/v2.0`: a token from any other tenant is
   refused.
 - **The Operator app role.** The token's `roles` claim must hold `Operator`; then the operator has `ROLE_OPERATOR`.
-  Signed in without it: the not-authorised page, nothing else, and an audit row. An account not assigned to the app
+  Signed in without it: the frontend's page `https://admin.pos.localhost/portal/not-authorised`, nothing else, and an
+  audit row (a token from another tenant lands there too). An account not assigned to the app
   is turned away by Entra itself (`error=access_denied`), which lands on the same page and is audited too.
 - **MFA is Entra's job,** not ours: security defaults or a Conditional Access policy that requires MFA for this app
   (section 3). The backend never sees a password or a second factor.
@@ -51,6 +52,9 @@ Browser                             Backend (the portal's security chain)       
   requests the filter marked as the portal's. The customer chain never sees them, and the portal chain never reads a
   customer's token: a customer's token at the portal is just "not signed in" (401).
 - Caddy needs no change: its `*.pos.localhost` site routes `admin.pos.localhost` like every customer address.
+- **Reserved names:** no customer can be called `admin`, `api`, `www`, `portal` or `platform` (`CustomerNames.RESERVED`;
+  `TenantRegisterCommand` and the platform database refuse them, `CK_tenants_slug_not_reserved`, platform `V5`), so
+  no customer's address can be the portal's.
 
 ## 3. The Entra setup it expects
 
@@ -59,8 +63,9 @@ Once per environment, in the Microsoft Entra admin center (an administrator of t
 1. **App registrations → New registration.** Name: `OptimumSCS POS portal (local)` (Azure: a second registration,
    `… (production)`). Supported account types: **Accounts in this organizational directory only**. Redirect URI:
    platform **Web**, `https://admin.pos.localhost/api/portal/login/oauth2/code/entra`.
-2. **Authentication:** add a second Web redirect URI, `https://admin.pos.localhost/` (Entra only returns there after
-   sign-out if it is registered). With `HTTPS_PORT` other than 443, both carry the port:
+2. **Authentication:** add a second **Web redirect URI**, `https://admin.pos.localhost/portal/sign-in`, the portal's
+   sign-in page, where sign-out returns (Entra only returns to a registered address; it goes in the redirect URI list,
+   not in "Front-channel logout URL", which is for Entra telling the app about sign-outs elsewhere). With `HTTPS_PORT` other than 443, both carry the port:
    `https://admin.pos.localhost:<port>/…`.
 3. **Certificates & secrets → New client secret.** Copy the value once, into `devstack/stack.env` as
    `SECRET_PORTAL_ENTRA_CLIENT_SECRET` (Azure: Key Vault, T1-0b). Nowhere else: not a ticket, a chat or a file in git.
@@ -101,12 +106,14 @@ value. The Entra endpoints are worked out from the tenant id (no metadata downlo
   browser never sends it to a customer's address; even if it were sent, the customer chain reads no session.
 - **Idle 30 minutes, maximum 8 hours** from sign-in (`PortalSessionLimits`): past either, the session ends and the
   request is answered 401. Sign-in changes the session id.
-- **CSRF on writes:** the `XSRF-TOKEN` cookie (readable by the portal's frontend, path `/api/portal`) is set on the
-  first `GET /api/portal/me`; every POST, PUT, PATCH and DELETE sends its value as `X-XSRF-TOKEN`.
+- **CSRF on writes:** the `XSRF-TOKEN` cookie (host-only, `Secure`, readable by the portal's pages, `Path=/`, as
+  Spring's standard cookie token repository) is set on the first `GET /api/portal/me`; every POST, PUT, PATCH and
+  DELETE sends its value as the `X-XSRF-TOKEN` header or a form's `_csrf` field.
 - **CORS:** only the portal's own origin. Customer sites are on the same site (`pos.localhost`), so they must not be
   able to read portal answers.
-- **Sign-out:** `POST /api/portal/logout` (with the CSRF header) ends the session and redirects to Entra's sign-out,
-  which returns to `https://admin.pos.localhost/`.
+- **Sign-out:** a form `POST /api/portal/logout` with the `_csrf` field (or the header) ends the session, then goes
+  through Entra's sign-out and back to the portal's sign-in page, `https://admin.pos.localhost/portal/sign-in`. With
+  no session, it goes straight to that page.
 - **Recent sign-in (for T3-2):** `RecentSignIn.require(operator)` passes when the operator entered their credentials
   at Entra within 10 minutes (the ID token's `auth_time`); otherwise 401
   `{"error":"Sign in again to do this.","code":"RECENT_SIGN_IN_REQUIRED","details":{"signInUrl":"/api/portal/oauth2/authorization/entra?fresh=true"}}`.
@@ -137,11 +144,10 @@ assignments are the list of operators. Keeping rows for a set time is a later de
 | Request | Answer |
 |---|---|
 | `GET /api/portal/oauth2/authorization/entra[?fresh=true]` | 302 to Entra (the sign-in starts) |
-| `GET /api/portal/login/oauth2/code/entra` | Entra's return: 302 to `/` or to the not-authorised page |
+| `GET /api/portal/login/oauth2/code/entra` | Entra's return: 302 to `/`, or to the frontend's `/portal/not-authorised` |
 | `GET /api/portal/me` | `{name, email}`; sets `XSRF-TOKEN` |
 | `GET /api/portal/audit` | The audit page (section 6) |
-| `POST /api/portal/logout` | Ends the session; 302 to Entra's sign-out |
-| `GET /api/portal/not-authorised` | 403, a fixed page: "This Microsoft account isn't authorised for the OptimumSCS portal" |
+| `POST /api/portal/logout` | Ends the session; 302 to Entra's sign-out, then `/portal/sign-in` |
 
 Not signed in: 401 with an empty body (never a redirect). Signed in without the role: there is no session.
 
