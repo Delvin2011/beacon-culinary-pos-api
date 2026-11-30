@@ -48,7 +48,7 @@ try {
         $ok = $true; try { Assert-CustomerName $good } catch { $ok = $false }
         Assert-Case "name accepted: $good" $ok 'refused'
     }
-    foreach ($bad in 'ab', 'AB', 'Abc', '1abc', 'a-b', 'a_b', 'a b', 'abc;drop', 'abc]', ('a' * 31), 'master', 'tempdb', 'api', 'www', 'admin', 'portal', 'platform', '') {
+    foreach ($bad in 'ab', 'AB', 'Abc', '1abc', 'a-b', 'a_b', 'a b', 'abc;drop', 'abc]', ('a' * 31), 'master', 'tempdb', 'api', 'www', 'admin', 'portal', 'platform', 'app', 'status', 'internal', '') {
         $refused = $false; try { Assert-CustomerName $bad } catch { $refused = $true }
         Assert-Case "name refused: '$bad'" $refused 'accepted'
     }

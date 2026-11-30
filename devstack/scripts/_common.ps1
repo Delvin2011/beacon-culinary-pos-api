@@ -28,9 +28,10 @@ $script:CleanCustomer = 'testcustomer'
 # customer was "beaconculinary" until 2026-11-27; that name is kept free for the real customer (vendor portal, T3).
 $script:RetiredCustomers = @('beaconculinary')
 $script:CustomerNamePattern = '^[a-z][a-z0-9]{2,29}$'
-# T3-1: and the platform's own addresses (CustomerNames.RESERVED in the backend: admin, api, www, portal, platform).
+# T3-1, T3-2: and the platform's own addresses (CustomerNames.RESERVED in the backend).
 $script:ReservedNames = @('master', 'model', 'msdb', 'tempdb', 'sql', 'backend', 'frontend', 'caddy', 'api', 'www',
-    'admin', 'portal', 'platform')
+    'admin', 'portal', 'platform', 'app', 'auth', 'login', 'sso', 'status', 'mail', 'static', 'cdn', 'assets', 'help',
+    'support', 'docs', 'billing', 'internal')
 # T1-1: the platform database's own login (its password is PLATFORM_DB_PASSWORD).
 $script:PlatformLogin = 'pos_platform'
 

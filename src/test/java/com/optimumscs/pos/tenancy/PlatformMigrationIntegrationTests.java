@@ -56,11 +56,11 @@ class PlatformMigrationIntegrationTests {
     void theMigrationMakesTheFourTables_withItsOwnHistory() throws SQLException {
         try (var c = db.connect()) {
             assertThat(strings(c, "SELECT name FROM sys.tables ORDER BY name"))
-                    // T3-1: and the operators' audit log (V4).
-                    .containsExactly("flyway_schema_history", "operator_audit", "provisioning_runs", "tenant_databases",
-                            "tenant_hosts", "tenants");
+                    // T3-1: and the operators' audit log (V4). T3-2: and the provisioning queue (V6).
+                    .containsExactly("flyway_schema_history", "operator_audit", "provisioning_requests", "provisioning_runs",
+                            "tenant_databases", "tenant_hosts", "tenants");
             assertThat(strings(c, "SELECT CONCAT(version, ':', type, ':', success) FROM flyway_schema_history ORDER BY installed_rank"))
-                    .containsExactly("1:SQL:1", "2:SQL:1", "3:SQL:1", "4:SQL:1", "5:SQL:1");
+                    .containsExactly("1:SQL:1", "2:SQL:1", "3:SQL:1", "4:SQL:1", "5:SQL:1", "6:SQL:1");
         }
     }
 
@@ -83,11 +83,58 @@ class PlatformMigrationIntegrationTests {
     @Test
     void reservedSlugs_areRefused() throws SQLException {
         try (var c = db.connect()) {
-            for (var reserved : List.of("admin", "api", "www", "portal", "platform")) {
+            // T3-2 (V6): the database's list is the code's.
+            for (var reserved : CustomerNames.RESERVED) {
                 assertThatThrownBy(() -> insertTenant(c, reserved)).as(reserved).isInstanceOf(SQLException.class)
                         .hasMessageContaining("CK_tenants_slug_not_reserved");
             }
             insertTenant(c, "admins");
+            insertTenant(c, "apps");
+        }
+    }
+
+    /** T3-2 (V6): the provisioning queue: known kinds and states, a lease while running, one open request per customer. */
+    @Test
+    void provisioningRequests_oneOpenPerCustomer_knownKindsAndStates_aLeaseWhileRunning() throws SQLException {
+        try (var c = db.connect()) {
+            var tenant = insertTenant(c, uniqueSlug());
+            var first = insertRequest(c, tenant, "PROVISION", "QUEUED");
+            assertThatThrownBy(() -> insertRequest(c, tenant, "MIGRATE", "QUEUED"))
+                    .hasMessageContaining("UX_provisioning_requests_one_open");
+            assertThatThrownBy(() -> execute(c, "UPDATE provisioning_requests SET state = 'RUNNING' WHERE id = " + first))
+                    .hasMessageContaining("CK_provisioning_requests_running_has_lease");
+            execute(c, "UPDATE provisioning_requests SET state = 'RUNNING', worker = 'w1', lease_until = SYSUTCDATETIME() WHERE id = " + first);
+            assertThatThrownBy(() -> insertRequest(c, tenant, "MIGRATE", "QUEUED"))
+                    .hasMessageContaining("UX_provisioning_requests_one_open");
+            // Finished, the customer can be queued again; finished requests don't count.
+            execute(c, "UPDATE provisioning_requests SET state = 'FAILED' WHERE id = " + first);
+            var second = insertRequest(c, tenant, "PROVISION", "QUEUED");
+            execute(c, "UPDATE provisioning_requests SET state = 'SUCCEEDED' WHERE id = " + second);
+            insertRequest(c, tenant, "MIGRATE", "QUEUED");
+
+            assertThatThrownBy(() -> insertRequest(c, insertTenant(c, uniqueSlug()), "DELETE", "QUEUED"))
+                    .hasMessageContaining("CK_provisioning_requests_kind");
+            assertThatThrownBy(() -> insertRequest(c, insertTenant(c, uniqueSlug()), "MIGRATE", "DONE"))
+                    .hasMessageContaining("CK_provisioning_requests_state");
+            // A stage's run row points at its request; an unknown request is refused.
+            execute(c, "INSERT INTO provisioning_runs (tenant_id, tenant_slug, action, started_at, outcome, request_id) VALUES ("
+                    + tenant + ", 'x', 'PROVISION_DATABASE', SYSUTCDATETIME(), 'SUCCEEDED', " + first + ")");
+            assertThatThrownBy(() -> execute(c, "INSERT INTO provisioning_runs (tenant_slug, action, started_at, outcome, request_id) "
+                    + "VALUES ('x', 'PROVISION_DATABASE', SYSUTCDATETIME(), 'SUCCEEDED', -1)"))
+                    .hasMessageContaining("FK_provisioning_runs_request");
+        }
+    }
+
+    private static long insertRequest(Connection c, long tenant, String kind, String state) throws SQLException {
+        try (var st = c.prepareStatement("INSERT INTO provisioning_requests (tenant_id, kind, state, requested_at) "
+                + "OUTPUT INSERTED.id VALUES (?, ?, ?, SYSUTCDATETIME())")) {
+            st.setLong(1, tenant);
+            st.setString(2, kind);
+            st.setString(3, state);
+            try (var rs = st.executeQuery()) {
+                rs.next();
+                return rs.getLong(1);
+            }
         }
     }
 
