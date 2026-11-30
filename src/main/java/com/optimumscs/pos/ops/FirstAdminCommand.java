@@ -1,15 +1,13 @@
 package com.optimumscs.pos.ops;
 
 import com.optimumscs.pos.auth.invite.InviteLinks;
-import com.optimumscs.pos.auth.invite.InviteTokens;
+import com.optimumscs.pos.provisioning.FirstAdmins;
 
 import java.io.PrintStream;
 import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.SQLException;
-import java.sql.Timestamp;
 import java.time.Clock;
-import java.time.LocalDateTime;
 import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
@@ -21,7 +19,8 @@ import java.util.regex.Pattern;
  * <p>Creates the customer's first administrator with no password or PIN, and a FIRST_ADMIN invite
  * link valid for 72 hours, in one transaction. The link is printed to this terminal (stdout) once
  * and nowhere else: this class has no logger, never starts Spring, and the web app never calls it.
- * It is the one file allowed to print to the console (NoConsolePrintingTest).
+ * It is one of the files allowed to print to the console (NoConsolePrintingTest). T3-2: the work itself is
+ * {@link FirstAdmins}, which the provisioning worker and the portal call too.
  *
  * <pre>
  * java -cp app.jar -Dloader.main=com.optimumscs.pos.ops.FirstAdminCommand \
@@ -47,7 +46,7 @@ public final class FirstAdminCommand {
     public static final int FAILED = 4;
 
     /** The first-admin link always lasts 72 hours (the site setting may not be set up yet). */
-    public static final int EXPIRY_HOURS = 72;
+    public static final int EXPIRY_HOURS = FirstAdmins.EXPIRY_HOURS;
 
     private static final Pattern EMAIL = Pattern.compile("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$");
     private static final String USAGE_TEXT = """
@@ -134,150 +133,25 @@ public final class FirstAdminCommand {
 
     private int create(Connection connection, String name, String email, boolean force, String reason, String baseUrl)
             throws SQLException {
-        if (!schemaReady(connection)) {
-            err.println("Refused: the database is not migrated to V116 yet. Start the app once (it applies the "
-                    + "migrations), then run this again.");
-            return REFUSED;
-        }
-        // One first-admin run at a time. A session lock: with auto-commit off, SQL Server opens the
-        // transaction only at the first data statement, so a transaction-owned lock can't be taken first.
-        if (!lock(connection)) {
-            err.println("Refused: another first-admin run is in progress. Try again shortly.");
-            return REFUSED;
-        }
+        FirstAdmins.Issued issued;
         try {
-            connection.setAutoCommit(false);
-            try {
-                var result = createInTransaction(connection, name, email, force, reason, baseUrl);
-                if (result == OK) {
-                    connection.commit();
-                } else {
-                    connection.rollback();
-                }
-                return result;
-            } catch (SQLException | RuntimeException e) {
-                connection.rollback();
-                throw e;
-            } finally {
-                connection.setAutoCommit(true);
-            }
-        } finally {
-            unlock(connection);
-        }
-    }
-
-    private static boolean lock(Connection connection) throws SQLException {
-        try (var call = connection.prepareStatement(
-                "DECLARE @r INT; EXEC @r = sp_getapplock @Resource = 'pos-first-admin', @LockMode = 'Exclusive', "
-                        + "@LockOwner = 'Session', @LockTimeout = 10000; SELECT @r AS [result]");
-             var rs = call.executeQuery()) {
-            return rs.next() && rs.getInt(1) >= 0;
-        }
-    }
-
-    private static void unlock(Connection connection) throws SQLException {
-        try (var call = connection.prepareStatement(
-                "EXEC sp_releaseapplock @Resource = 'pos-first-admin', @LockOwner = 'Session'")) {
-            call.execute();
-        }
-    }
-
-    private int createInTransaction(Connection connection, String name, String email, boolean force, String reason,
-                                    String baseUrl) throws SQLException {
-        long realAdmins;
-        try (var count = connection.prepareStatement("""
-                SELECT COUNT(*) FROM [users] WITH (UPDLOCK, HOLDLOCK)
-                WHERE [role] = 'ADMIN' AND [active] = 1 AND [is_demo] = 0 AND [password] IS NOT NULL""");
-             var rs = count.executeQuery()) {
-            rs.next();
-            realAdmins = rs.getLong(1);
-        }
-        if (realAdmins > 0 && !force) {
-            err.println("Refused: " + realAdmins + " active admin(s) already set up. Use the staff screen to add "
-                    + "admins, or --force --reason \"...\" if none of them can sign in (see the runbook).");
+            issued = FirstAdmins.create(connection, clock, name, email, force, reason, true);
+        } catch (FirstAdmins.RefusedException e) {
+            err.println("Refused: " + e.getMessage());
             return REFUSED;
         }
-
-        Long userId = null;
-        try (var find = connection.prepareStatement(
-                "SELECT [id], [role], [active], [is_demo], [password] FROM [users] WITH (UPDLOCK, HOLDLOCK) WHERE LOWER([email]) = ?")) {
-            find.setString(1, email);
-            try (var rs = find.executeQuery()) {
-                if (rs.next()) {
-                    var reusable = "ADMIN".equals(rs.getString("role")) && rs.getBoolean("active")
-                            && !rs.getBoolean("is_demo") && rs.getString("password") == null;
-                    if (!reusable) {
-                        err.println("Refused: that email belongs to an existing account that isn't an unfinished "
-                                + "first admin. Use another email, or manage that account in the staff screen.");
-                        return REFUSED;
-                    }
-                    userId = rs.getLong("id");
-                }
-            }
-        }
-
-        var now = LocalDateTime.now(clock.withZone(java.time.ZoneOffset.UTC));
-        if (userId == null) {
-            try (var insert = connection.prepareStatement("""
-                    INSERT INTO [users] ([name], [email], [password], [role], [pin_hash], [active])
-                    OUTPUT INSERTED.[id] VALUES (?, ?, NULL, 'ADMIN', NULL, 1)""")) {
-                insert.setNString(1, name);
-                insert.setNString(2, email);
-                try (var rs = insert.executeQuery()) {
-                    rs.next();
-                    userId = rs.getLong(1);
-                }
-            }
-        } else {
-            try (var revoke = connection.prepareStatement("""
-                    UPDATE [user_invites] SET [revoked_at] = ?, [revoke_reason] = 'REPLACED'
-                    WHERE [user_id] = ? AND [used_at] IS NULL AND [revoked_at] IS NULL""")) {
-                revoke.setTimestamp(1, Timestamp.valueOf(now));
-                revoke.setLong(2, userId);
-                revoke.executeUpdate();
-            }
-        }
-
-        var token = InviteTokens.newToken();
-        var expiresAt = now.plusHours(EXPIRY_HOURS);
-        long inviteId;
-        try (var insert = connection.prepareStatement("""
-                INSERT INTO [user_invites] ([user_id], [purpose], [credentials], [token_hash], [created_via],
-                                            [operator_forced], [operator_reason], [created_at], [expires_at])
-                OUTPUT INSERTED.[id]
-                VALUES (?, 'FIRST_ADMIN', 'BOTH', ?, 'OPERATOR', ?, ?, ?, ?)""")) {
-            insert.setLong(1, userId);
-            insert.setString(2, InviteTokens.hash(token));
-            insert.setBoolean(3, force);
-            insert.setNString(4, force ? reason : null);
-            insert.setTimestamp(5, Timestamp.valueOf(now));
-            insert.setTimestamp(6, Timestamp.valueOf(expiresAt));
-            try (var rs = insert.executeQuery()) {
-                rs.next();
-                inviteId = rs.getLong(1);
-            }
-        }
-
-        out.println("First admin ready: user " + userId + ", invite " + inviteId + ", expires " + expiresAt + " UTC"
-                + (force ? " (forced)" : "") + ".");
-        var link = InviteLinks.link(baseUrl, token);
+        out.println("First admin ready: user " + issued.userId() + ", invite " + issued.inviteId() + ", expires "
+                + issued.expiresAt() + " UTC" + (force ? " (forced)" : "") + ".");
+        var link = InviteLinks.link(baseUrl, issued.token());
         if (link != null) {
             out.println("Send this link to " + email + " over a private channel. It works once:");
             out.println(link);
         } else {
             out.println("No --base-url given: the link is <frontend address>/invite#t=<token>. Token (works once):");
-            out.println(token);
+            out.println(issued.token());
         }
         out.println("This is the only time the link is shown. Lost it? Run this again for the same email.");
         return OK;
-    }
-
-    private static boolean schemaReady(Connection connection) throws SQLException {
-        try (var check = connection.prepareStatement(
-                "SELECT CASE WHEN OBJECT_ID('user_invites') IS NOT NULL AND COL_LENGTH('users', 'is_demo') IS NOT NULL THEN 1 ELSE 0 END");
-             var rs = check.executeQuery()) {
-            return rs.next() && rs.getInt(1) == 1;
-        }
     }
 
     private int usage(String message) {
