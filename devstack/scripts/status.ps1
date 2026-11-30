@@ -114,8 +114,11 @@ if (-not $caddyRunning) {
 }
 
 Write-Step 'This machine'
-foreach ($name in Get-ManagedCustomers) {
-    $hostName = "$name.pos.localhost"
+# T3-1: and the portal's address, while the portal is on (PORTAL_ENABLED=true in stack.env).
+$portalOn = (Read-StackEnv)['PORTAL_ENABLED'] -eq 'true'
+$hostNames = @(Get-ManagedCustomers | ForEach-Object { "$_.pos.localhost" })
+if ($portalOn) { $hostNames += 'admin.pos.localhost' }
+foreach ($hostName in $hostNames) {
     try {
         $addresses = [System.Net.Dns]::GetHostAddresses($hostName) | ForEach-Object { $_.ToString() }
         if ($addresses -contains '127.0.0.1') { Write-Ok "$hostName -> 127.0.0.1" }
@@ -139,6 +142,18 @@ if ($caddyRunning) {
             Write-Ok "$url/api/health -> $($response.StatusCode)"
         } catch {
             Write-Problem "$url/api/health from this machine: $($_.Exception.Message)"; $problems++
+        }
+    }
+    if ($portalOn) {
+        # Signed out, the portal answers 401: the gateway routes its address and the backend serves the portal there.
+        $url = "https://admin.pos.localhost$($config.PortSuffix)/api/portal/me"
+        try {
+            $null = Invoke-WebRequest -Uri $url -UseBasicParsing -TimeoutSec 15
+            Write-Problem "$url answered without a sign-in"; $problems++
+        } catch {
+            $code = if ($_.Exception.Response) { [int]$_.Exception.Response.StatusCode } else { 0 }
+            if ($code -eq 401) { Write-Ok "$url -> 401 (the portal, signed out)" }
+            else { Write-Problem "$url from this machine: $($_.Exception.Message)"; $problems++ }
         }
     }
 }

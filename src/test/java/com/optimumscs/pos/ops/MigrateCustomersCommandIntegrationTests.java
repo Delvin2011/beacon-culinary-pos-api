@@ -179,6 +179,7 @@ class MigrateCustomersCommandIntegrationTests {
         assertThat(run("--customer", "nobody")).isEqualTo(MigrateCustomersCommand.REFUSED);
         assertThat(err()).contains("Refused: there is no customer nobody.");
         assertThat(run("--customer", "Not_A_Slug")).isEqualTo(MigrateCustomersCommand.USAGE);
+        assertThat(run("--customer", "admin")).as("a reserved name (T3-1)").isEqualTo(MigrateCustomersCommand.USAGE);
         assertThat(run("--everything")).isEqualTo(MigrateCustomersCommand.USAGE);
         assertThat(err()).contains("Unknown option: --everything");
     }

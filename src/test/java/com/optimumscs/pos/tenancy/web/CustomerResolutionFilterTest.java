@@ -32,9 +32,11 @@ import static org.mockito.Mockito.when;
  * T1-3: the customer filter on its own. The host (Host, or X-Forwarded-Host from a trusted proxy only; case, port and
  * trailing dot ignored; malformed refused), the backend's own addresses, the contract answers per status (no customer
  * named in any body), the customer set for the request and cleared after, and T1-2's exceptions mapped on the way out.
+ * T3-1: the portal's address (no customer, /portal/** only) and the portal's paths elsewhere (404).
  */
 class CustomerResolutionFilterTest {
     private static final String TRUSTED_PROXY = "172.30.0.5";
+    private static final String PORTAL = "admin.pos.localhost";
     private final Map<String, Customer> customers = new java.util.HashMap<>();
     private CustomerResolutionFilter filter;
 
@@ -48,7 +50,43 @@ class CustomerResolutionFilterTest {
         add(5, "oldco", CustomerStatus.ARCHIVED);
         var directory = mock(CustomerDirectory.class);
         when(directory.findByHost(anyString())).thenAnswer(call -> Optional.ofNullable(customers.get((String) call.getArgument(0))));
-        filter = new CustomerResolutionFilter(directory, TRUSTED_PROXY::equals, List.of("localhost", "Backend"), new ObjectMapper());
+        filter = new CustomerResolutionFilter(directory, TRUSTED_PROXY::equals, List.of("localhost", "Backend"),
+                List.of("Admin.POS.localhost"), new ObjectMapper());
+    }
+
+    @Test
+    void thePortalsAddress_answersPortalPathsOnly_withNoCustomer_andMarksTheRequest() throws Exception {
+        for (var path : List.of("/portal", "/portal/me", "/portal/oauth2/authorization/entra")) {
+            var request = request(PORTAL + ":443", path);
+            var reached = new AtomicReference<Boolean>();
+            var response = run(request, (req, res) -> reached.set(CustomerContext.current().isEmpty()));
+            assertThat(reached.get()).as(path + ": reached with no customer").isTrue();
+            assertThat(response.getStatus()).isEqualTo(200);
+            assertThat(request.getAttribute(CustomerResolutionFilter.PORTAL_ATTRIBUTE)).isEqualTo(Boolean.TRUE);
+            assertThat(request.getAttribute(RequestContextFilter.TENANT_ATTRIBUTE)).isNull();
+        }
+        // Through the proxy too: X-Forwarded-Host from a trusted peer.
+        var proxied = request("backend:8080", "/portal/me");
+        proxied.setRemoteAddr(TRUSTED_PROXY);
+        proxied.addHeader("X-Forwarded-Host", PORTAL);
+        assertThat(run(proxied, (req, res) -> { }).getStatus()).isEqualTo(200);
+        assertThat(proxied.getAttribute(CustomerResolutionFilter.PORTAL_ATTRIBUTE)).isEqualTo(Boolean.TRUE);
+
+        // Customer APIs, /health and look-alike paths: 404, empty, never reaching the application.
+        for (var path : List.of("/orders", "/health", "/public/board/today", "/auth/login", "/portals", "/portalx/me")) {
+            expectEmpty(PORTAL, path, 404);
+        }
+    }
+
+    @Test
+    void thePortalsPaths_atACustomersOrAnUnknownAddress_are404Empty() throws Exception {
+        for (var host : List.of("alpha.pos.localhost", "suspendedco.pos.localhost", "nobody.pos.localhost")) {
+            for (var path : List.of("/portal", "/portal/me", "/portal/login/oauth2/code/entra")) {
+                expectEmpty(host, path, 404);
+            }
+        }
+        // Not a portal path: alpha's own API is unchanged.
+        assertThat(run(request("alpha.pos.localhost", "/portalx"), (req, res) -> { }).getStatus()).isEqualTo(200);
     }
 
     @Test

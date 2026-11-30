@@ -56,9 +56,11 @@ class PlatformMigrationIntegrationTests {
     void theMigrationMakesTheFourTables_withItsOwnHistory() throws SQLException {
         try (var c = db.connect()) {
             assertThat(strings(c, "SELECT name FROM sys.tables ORDER BY name"))
-                    .containsExactly("flyway_schema_history", "provisioning_runs", "tenant_databases", "tenant_hosts", "tenants");
+                    // T3-1: and the operators' audit log (V4).
+                    .containsExactly("flyway_schema_history", "operator_audit", "provisioning_runs", "tenant_databases",
+                            "tenant_hosts", "tenants");
             assertThat(strings(c, "SELECT CONCAT(version, ':', type, ':', success) FROM flyway_schema_history ORDER BY installed_rank"))
-                    .containsExactly("1:SQL:1", "2:SQL:1", "3:SQL:1");
+                    .containsExactly("1:SQL:1", "2:SQL:1", "3:SQL:1", "4:SQL:1", "5:SQL:1");
         }
     }
 
@@ -75,6 +77,17 @@ class PlatformMigrationIntegrationTests {
             // 41 characters don't fit the column at all.
             assertThatThrownBy(() -> insertTenant(c, "x".repeat(41))).isInstanceOf(SQLException.class)
                     .hasMessageContaining("truncated");
+        }
+    }
+
+    @Test
+    void reservedSlugs_areRefused() throws SQLException {
+        try (var c = db.connect()) {
+            for (var reserved : List.of("admin", "api", "www", "portal", "platform")) {
+                assertThatThrownBy(() -> insertTenant(c, reserved)).as(reserved).isInstanceOf(SQLException.class)
+                        .hasMessageContaining("CK_tenants_slug_not_reserved");
+            }
+            insertTenant(c, "admins");
         }
     }
 

@@ -1,5 +1,6 @@
 package com.optimumscs.pos.ops;
 
+import com.optimumscs.pos.tenancy.CustomerNames;
 import com.optimumscs.pos.tenancy.CustomerStatus;
 import com.optimumscs.pos.tenancy.HostNames;
 import com.optimumscs.pos.tenancy.PlatformDatabase;
@@ -619,6 +620,9 @@ public final class TenantRegisterCommand {
             var slug = one("slug");
             if (!SLUG.matcher(slug).matches()) {
                 throw new IllegalArgumentException("--slug must be 3-40 lower-case letters, digits and hyphens, starting and ending with a letter or digit.");
+            }
+            if (CustomerNames.isReserved(slug)) {
+                throw new IllegalArgumentException("--slug '" + slug + "' is reserved (" + String.join(", ", new java.util.TreeSet<>(CustomerNames.RESERVED)) + ").");
             }
             return slug;
         }

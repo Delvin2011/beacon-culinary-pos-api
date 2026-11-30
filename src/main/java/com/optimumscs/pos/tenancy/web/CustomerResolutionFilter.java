@@ -38,6 +38,10 @@ import java.util.stream.Collectors;
  *   <li>malformed host: 400, empty body;</li>
  *   <li>one of the backend's own addresses (app.tenancy.platform-hosts): /health only (platform health); any other
  *       path 404, empty body;</li>
+ *   <li>T3-1: the vendor portal's address (app.portal.hosts, while the portal is on): no customer; /portal and
+ *       /portal/** only (its API and sign-in), marked with {@link #PORTAL_ATTRIBUTE} for the portal's security
+ *       chain; any other path 404, empty body;</li>
+ *   <li>T3-1: /portal and /portal/** anywhere else (a customer's address, an unknown one): 404, empty body;</li>
  *   <li>unknown host, or an ARCHIVED customer: 404, empty body;</li>
  *   <li>SUSPENDED: 503 {@code CUSTOMER_SUSPENDED}; PROVISIONING or MIGRATION_FAILED: 503 {@code CUSTOMER_UNAVAILABLE};</li>
  *   <li>ACTIVE: the customer is current ({@link CustomerContext}) for the whole request, and cleared in finally.</li>
@@ -50,6 +54,8 @@ import java.util.stream.Collectors;
 public class CustomerResolutionFilter extends OncePerRequestFilter {
     public static final String CUSTOMER_SUSPENDED = "CUSTOMER_SUSPENDED";
     public static final String CUSTOMER_UNAVAILABLE = "CUSTOMER_UNAVAILABLE";
+    /** T3-1: TRUE on a request to the portal's address; the portal's security chain matches only these requests. */
+    public static final String PORTAL_ATTRIBUTE = "pos.portal";
     static final String UNAVAILABLE_MESSAGE = "This service is temporarily unavailable.";
 
     private static final Logger log = LoggerFactory.getLogger(CustomerResolutionFilter.class);
@@ -57,14 +63,16 @@ public class CustomerResolutionFilter extends OncePerRequestFilter {
     private final CustomerDirectory directory;
     private final Predicate<String> trustedProxy;
     private final Set<String> platformHosts;
+    private final Set<String> portalHosts;
     private final ObjectMapper objectMapper;
 
     public CustomerResolutionFilter(CustomerDirectory directory, Predicate<String> trustedProxy,
-                                    Collection<String> platformHosts, ObjectMapper objectMapper) {
+                                    Collection<String> platformHosts, Collection<String> portalHosts,
+                                    ObjectMapper objectMapper) {
         this.directory = directory;
         this.trustedProxy = trustedProxy;
-        this.platformHosts = platformHosts.stream().map(HostNames::normalise)
-                .flatMap(java.util.Optional::stream).collect(Collectors.toUnmodifiableSet());
+        this.platformHosts = normalised(platformHosts);
+        this.portalHosts = normalised(portalHosts);
         this.objectMapper = objectMapper;
     }
 
@@ -81,12 +89,26 @@ public class CustomerResolutionFilter extends OncePerRequestFilter {
             empty(response, HttpServletResponse.SC_BAD_REQUEST);
             return;
         }
+        var path = request.getRequestURI().substring(request.getContextPath().length());
         if (platformHosts.contains(host)) {
-            if ("/health".equals(request.getRequestURI().substring(request.getContextPath().length()))) {
+            if ("/health".equals(path)) {
                 chain.doFilter(request, response);
             } else {
                 empty(response, HttpServletResponse.SC_NOT_FOUND);
             }
+            return;
+        }
+        if (portalHosts.contains(host)) {
+            if (isPortalPath(path)) {
+                request.setAttribute(PORTAL_ATTRIBUTE, Boolean.TRUE);
+                chain.doFilter(request, response);
+            } else {
+                empty(response, HttpServletResponse.SC_NOT_FOUND);
+            }
+            return;
+        }
+        if (isPortalPath(path)) {
+            empty(response, HttpServletResponse.SC_NOT_FOUND);
             return;
         }
         var customer = directory.findByHost(host).orElse(null);
@@ -132,6 +154,16 @@ public class CustomerResolutionFilter extends OncePerRequestFilter {
         } else {
             error(response, CUSTOMER_UNAVAILABLE);
         }
+    }
+
+    private static Set<String> normalised(Collection<String> hosts) {
+        return hosts.stream().map(HostNames::normalise).flatMap(java.util.Optional::stream)
+                .collect(Collectors.toUnmodifiableSet());
+    }
+
+    /** T3-1: the portal's paths: its API and its sign-in endpoints. */
+    static boolean isPortalPath(String path) {
+        return path.equals("/portal") || path.startsWith("/portal/");
     }
 
     private static void empty(HttpServletResponse response, int status) {
