@@ -31,9 +31,11 @@ The schema is `src/main/resources/db/platform/V1__platform.sql`, with its own Fl
 | `tenant_hosts` | Address a customer is reached at | Stored lower-case, without a port or trailing dot; one customer per host; at most one primary host per customer (`UX_tenant_hosts_one_primary`) |
 | `tenant_databases` | Customer (its database) | Server, port, database name, connection options, and the **names** of the login and password secrets. Two customers never share a database (`UQ_tenant_databases_location`). The options can't hold credentials (no `password`, `pwd`, `user`, `uid=`, `secret`). Secret names follow Key Vault's rule. Also: built from the baseline or full history, the expected collation, and the last migrated version and time (filled by the migration command, T1-4). T1-4 (`V2`): the **names** of the migration login's secrets, both or neither |
 | `provisioning_runs` | Change made by an operator (T1-4: and each `MIGRATE` run of the migration command) | Action, operator, start and finish, outcome `RUNNING`, `SUCCEEDED`, `UNCHANGED`, `REFUSED` or `FAILED`, and a message that is never a secret |
+| `operator_audit` | Operator sign-in, refusal, failure or sign-out (T3-1, `V4`; T3-2: every portal write) | `result` is `SUCCEEDED`, `REFUSED` or `FAILED`; the operator as Entra's object id, name and email; a fixed reason code, never a message, secret or token (`docs/2026-11-30-operator-sign-in.md`, section 6) |
 
 **No secret value is ever stored here,** only secret names such as `demo-db-password`. Plans and
-entitlements (T2) and platform operators (T3) come later as their own tables.
+entitlements (T2) come later as their own tables. Platform operators (T3-1) have no table: Entra ID's app-role
+assignments are the list of operators.
 
 ## 2. At start-up
 

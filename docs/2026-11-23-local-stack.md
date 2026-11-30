@@ -71,6 +71,7 @@ need the names in the hosts file. As administrator, add one line to `C:\Windows\
 
 (One command, in an administrator PowerShell: `Add-Content $env:windir\System32\drivers\etc\hosts "`n127.0.0.1 demo.pos.localhost testcustomer.pos.localhost"`.)
 Each customer made later with `new-customer.ps1` gets its name added to that line.
+For the vendor portal (T3-1, `docs/2026-11-30-operator-sign-in.md`), add `admin.pos.localhost` to that line too.
 
 **3. Start it.**
 
@@ -239,6 +240,10 @@ and last update. How to prove a failure by hand: `docs/2026-11-26-customer-migra
 **Smoke accounts (T1-3).** Each customer other than demo gets `smoke@<name>.test` with `SMOKE_PASSWORD`,
 made by `up.ps1` and `new-customer.ps1` when its database is, and again after `reset.ps1`. The invite link is
 captured, never shown. Because of it, the real first admin's `FirstAdminCommand` then needs `--force --reason`.
+
+**The vendor portal (T3-1).** With `PORTAL_ENABLED=true` and the Entra settings in `stack.env`, operators sign in at
+`https://admin.pos.localhost` with their Microsoft accounts. Off by default; `status.ps1` checks the portal only
+while it is on. Set-up and the manual check: `docs/2026-11-30-operator-sign-in.md`, sections 3 and 8.
 
 ## 5. Logs
 

@@ -58,6 +58,12 @@ exist.
   for **5 s per customer**, so tills polling every few seconds cost at most one query per customer per 5 s, and one
   slow database never holds up another customer's answer. Pool counts and names aren't shown here.
 
+**The vendor portal's address (T3-1).** `app.portal.hosts` (while `app.portal.enabled`) lists the portal's address,
+`admin.pos.localhost` locally. There no customer is set and only `/portal` and `/portal/**` answer (the portal's API and
+sign-in, for the portal's own security chain); every other path, `/health` included, is 404 with an empty body. At a
+customer's address, or an unknown one, `/portal/**` is 404 with an empty body. Details:
+`docs/2026-11-30-operator-sign-in.md`.
+
 ## 4. Where the filter runs
 
 | Order | Filter | Reads a database? |
