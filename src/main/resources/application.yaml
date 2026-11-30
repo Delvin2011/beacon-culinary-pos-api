@@ -20,6 +20,19 @@ spring:
 
 server:
   port: ${SERVER_PORT:8080}
+  # T3-1: only the vendor portal has sessions (operators signed in with Entra ID); the customer API is stateless. The
+  # cookie is the portal's own: host-only (no domain), Secure, HttpOnly, SameSite=Lax, sent only to <prefix>/portal.
+  # The timeout is a backstop that frees memory; PortalSessionLimits enforces the idle and maximum limits.
+  servlet:
+    session:
+      timeout: 30m
+      tracking-modes: cookie
+      cookie:
+        name: POS_PORTAL
+        http-only: true
+        secure: true
+        same-site: lax
+        path: ${cookie.path-prefix:}/portal
 
 # Refresh and device cookies (RefreshCookies, DeviceCookies). secure defaults to true (the dev profile turns it off).
 # T1-L0: path-prefix is the path a proxy removes in front of this API (/api for the local stack and Front Door),
@@ -98,6 +111,22 @@ vat:
 # T1-7: a customer's name is in its own receipt settings, else its name in the customer directory; there is no
 # platform-wide business name (app.business.name is gone).
 app:
+  # T3-1: the vendor portal (docs/2026-11-30-operator-sign-in.md): operators sign in with Microsoft Entra ID. Off unless
+  # APP_PORTAL_ENABLED=true; then every setting below is required (start-up names a missing one, never a value). The
+  # client secret is not a setting: SecretResolver's portal-entra-client-secret (SECRET_PORTAL_ENTRA_CLIENT_SECRET).
+  portal:
+    enabled: false
+    # The portal's address(es), e.g. admin.pos.localhost: only /portal/** answers there, and /portal/** nowhere else.
+    hosts:
+    # Its public origin: https, no path (the redirect address, the sign-out return and the only CORS origin).
+    base-url:
+    entra:
+      tenant-id:
+      client-id:
+    session:
+      idle-timeout: 30m
+      max-age: 8h
+    recent-sign-in: 10m
   # T1-L0 follow-up: every open SSE stream (kitchen, bar, board) gets a comment, ":keepalive", at this interval, so a
   # gateway that closes idle connections keeps quiet screens connected: Azure Front Door closes them after about 4
   # minutes. A duration (25s); 0 turns it off. Clients ignore comments; it is not activity (SseKeepalive).
