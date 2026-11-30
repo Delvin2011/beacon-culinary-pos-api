@@ -422,8 +422,9 @@ class CrossCustomerAreasIntegrationTests extends MultiCustomerIntegrationTest {
         sell(b, readyOption(bravo, marker + " bun", "20.00"), "20.00", UUID.randomUUID().toString());
 
         assertThat(platform.queryForList("SELECT name FROM sys.tables WHERE is_ms_shipped = 0", String.class))
+                // T3-1: and the operators' audit log (operator_audit): operators' sign-ins and writes, no customer data.
                 .containsExactlyInAnyOrder("flyway_schema_history", "tenants", "tenant_hosts", "tenant_databases",
-                        "provisioning_runs");
+                        "provisioning_runs", "operator_audit");
         assertThat(platformRows(platform)).as("trading at both customers wrote nothing to the platform database")
                 .isEqualTo(before);
     }
@@ -693,7 +694,7 @@ class CrossCustomerAreasIntegrationTests extends MultiCustomerIntegrationTest {
 
     private static Map<String, Long> platformRows(JdbcTemplate platform) {
         var counts = new java.util.TreeMap<String, Long>();
-        for (var table : Set.of("tenants", "tenant_hosts", "tenant_databases", "provisioning_runs")) {
+        for (var table : Set.of("tenants", "tenant_hosts", "tenant_databases", "provisioning_runs", "operator_audit")) {
             counts.put(table, platform.queryForObject("SELECT COUNT_BIG(*) FROM [" + table + "]", Long.class));
         }
         return counts;
