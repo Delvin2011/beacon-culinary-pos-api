@@ -17,6 +17,9 @@
     T1-4: each customer has two database logins (the backend's app login: read, write, execute; the migration login:
     db_owner). After registering them, MigrateCustomersCommand updates every customer's database, and the backend starts
     after it. A customer it couldn't update is reported here and answers 503 until fixed (docs/2026-11-26-customer-migrations.md).
+    T3-2: with the portal on (PORTAL_ENABLED=true), the provisioning worker too: its login (pos_provisioner, password
+    PROVISIONER_DB_PASSWORD) after the platform database, and its container (provisioner) with the backend. The secret
+    store's folders (devstack/.secrets/app and worker, git-ignored) are made if missing.
 
 .PARAMETER Frontend
     container | host | none, instead of FRONTEND_MODE in stack.env. host: run "npm run dev" in the frontend
@@ -39,6 +42,7 @@ $config = Get-StackConfig -FrontendMode $Frontend
 Assert-PlatformSettings $config
 Assert-OfflineGrantKey $config
 foreach ($name in Get-ManagedCustomers) { $null = Get-CustomerSecretValues $config $name }
+if ($config.PortalEnabled) { Assert-LoginPassword 'PROVISIONER_DB_PASSWORD' $config.ProvisionerPassword }
 Assert-Docker
 
 Write-Step 'Checks'
@@ -104,6 +108,10 @@ Write-Step "Platform database ($($config.PlatformDatabase)) and the customers' l
 Initialize-PlatformDatabase $config
 foreach ($name in Get-ManagedCustomers) { Register-StackCustomer $config $name }
 Write-Ok "registered: $((Get-ManagedCustomers) -join ', ')"
+if ($config.PortalEnabled) {
+    Initialize-Provisioner $config
+    Write-Ok "provisioning worker's login: $($script:ProvisionerLogin) (creates databases and logins)"
+}
 
 Write-Step 'Customer databases (MigrateCustomersCommand, before the backend starts)'
 $code = Invoke-MigrateCustomers $config
@@ -116,6 +124,7 @@ if ($code -eq 0) {
 Write-Step "Backend (serving $((Get-ManagedCustomers) -join ', ')), gateway$(if ($config.FrontendMode -eq 'container') { ' and frontend' })"
 $services = @('backend', 'caddy')
 if ($config.FrontendMode -eq 'container') { $services += 'frontend' }
+if ($config.PortalEnabled) { $services += 'provisioner' }
 # --build: the backend image picks up the jar just built. A customer switch changes the backend's settings, so compose recreates it.
 Invoke-Compose up -d --build @services
 Wait-BackendHealthy $config

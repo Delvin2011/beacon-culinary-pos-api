@@ -91,11 +91,56 @@ services:
       APP_PORTAL_ENTRA_TENANTID: ${PORTAL_ENTRA_TENANT_ID:-}
       APP_PORTAL_ENTRA_CLIENTID: ${PORTAL_ENTRA_CLIENT_ID:-}
       SECRET_PORTAL_ENTRA_CLIENT_SECRET: ${SECRET_PORTAL_ENTRA_CLIENT_SECRET:-}
+      # T3-2: customers created in the portal are at <slug>.pos.localhost; their app logins are in the secret store's
+      # app folder (read-only here). The worker's folder (the migration logins) is never mounted in the backend.
+      APP_CUSTOMERS_BASEDOMAIN: pos.localhost
+      APP_CUSTOMERS_PUBLICPORTSUFFIX: ${PUBLIC_PORT_SUFFIX:-}
+      APP_SECRETS_DIRECTORIES: /secrets/app
+    volumes:
+      - ./.secrets/app:/secrets/app:ro
     extra_hosts:
       # For SQL_MODE=host: the developer's own SQL Server.
       - "host.docker.internal:host-gateway"
     networks: [stack]
     # No published port: as in production, the backend is reached only through the proxy.
+
+  provisioner:
+    # T3-2: the provisioning worker (docs/2026-12-01-customer-management.md): the backend's image with another command.
+    # Only with the portal (the "portal" profile). It alone gets the provisioner login (creates databases and logins)
+    # and the secret store's worker folder; it writes the app logins to the app folder the backend reads.
+    profiles: [portal]
+    image: pos-devstack/backend:local
+    pull_policy: never
+    entrypoint: ["java", "-cp", "app.jar", "-Dloader.main=com.optimumscs.pos.ops.ProvisioningWorkerCommand",
+                 "org.springframework.boot.loader.launch.PropertiesLauncher"]
+    restart: unless-stopped
+    depends_on:
+      sql:
+        condition: service_healthy
+        required: false
+    environment:
+      APP_TENANCY_PLATFORM_URL: "jdbc:sqlserver://${SQL_SERVER:-sql}:${SQL_PORT:-1433};databaseName=${PLATFORM_DATABASE:-pos_platform};encrypt=true;trustServerCertificate=true"
+      APP_TENANCY_PLATFORM_USERNAME: pos_platform
+      APP_TENANCY_PLATFORM_PASSWORD: ${PLATFORM_DB_PASSWORD:-}
+      # Where new customer databases go, as the backend reaches them; the provisioner login (stack.env).
+      PROVISIONING_SQL_SERVER: ${SQL_SERVER:-sql}
+      PROVISIONING_SQL_PORT: ${SQL_PORT:-1433}
+      PROVISIONING_SQL_OPTIONS: encrypt=true;trustServerCertificate=true
+      PROVISIONING_SQL_USERNAME: pos_provisioner
+      PROVISIONING_SQL_PASSWORD: ${PROVISIONER_DB_PASSWORD:-}
+      PROVISIONING_SECRETS_APP: /secrets/app
+      PROVISIONING_SECRETS_WORKER: /secrets/worker
+      # The stack's own customers' migration logins: a database update queued from the portal for demo or testcustomer.
+      SECRET_DEMO_DB_MIGRATION_LOGIN: ${SECRET_DEMO_DB_MIGRATION_LOGIN:-}
+      SECRET_DEMO_DB_MIGRATION_PASSWORD: ${SECRET_DEMO_DB_MIGRATION_PASSWORD:-}
+      SECRET_TESTCUSTOMER_DB_MIGRATION_LOGIN: ${SECRET_TESTCUSTOMER_DB_MIGRATION_LOGIN:-}
+      SECRET_TESTCUSTOMER_DB_MIGRATION_PASSWORD: ${SECRET_TESTCUSTOMER_DB_MIGRATION_PASSWORD:-}
+    volumes:
+      - ./.secrets/app:/secrets/app
+      - ./.secrets/worker:/secrets/worker
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    networks: [stack]
 
   frontend:
     # Only with FRONTEND_MODE=container (the "frontend" profile). Built from the frontend repository's container

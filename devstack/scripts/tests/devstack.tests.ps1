@@ -199,9 +199,49 @@ try {
         Assert-Case 'T1-4: no secret is left in the environment after the command' (
             $null -eq [Environment]::GetEnvironmentVariable('APP_TENANCY_PLATFORM_PASSWORD') -and
             $null -eq [Environment]::GetEnvironmentVariable('SECRET_TESTCUSTOMER_DB_MIGRATION_PASSWORD')) 'still set'
+        Assert-Case 'T3-2: the migration command reads the secret store''s two folders, read-only' (
+            $call -like '*-e APP_SECRETS_DIRECTORIES*' -and $call -like '*\.secrets\app:/secrets/app:ro*' -and
+            $call -like '*\.secrets\worker:/secrets/worker:ro*') $call
     } finally {
         $script:Jar = $savedJar
     }
+
+    # --- T3-2: the provisioning worker on the stack ---
+    $compose = Get-Content -LiteralPath (Join-Path $work 'compose.yaml') -Raw
+    $backend = [regex]::Match($compose, '(?ms)^  backend:\r?\n(.*?)(?=^  \S)').Groups[1].Value
+    $provisioner = [regex]::Match($compose, '(?ms)^  provisioner:\r?\n(.*?)(?=^  \S)').Groups[1].Value
+    Assert-Case 'T3-2: the backend reads the app folder only, read-only, and never gets the provisioner login' (
+        $backend -like '*./.secrets/app:/secrets/app:ro*' -and $backend -notlike '*/secrets/worker*' -and
+        $backend -notlike '*PROVISIONER*' -and $backend -notlike '*PROVISIONING_SQL*' -and $backend -cnotmatch 'SECRET_\w+_MIGRATION') 'backend block'
+    Assert-Case 'T3-2: the worker has the provisioner login and both folders, with the portal only' (
+        $provisioner -like '*profiles: `[portal`]*' -and $provisioner -like '*PROVISIONING_SQL_PASSWORD: ${PROVISIONER_DB_PASSWORD:-}*' -and
+        $provisioner -like '*./.secrets/app:/secrets/app*' -and $provisioner -like '*./.secrets/worker:/secrets/worker*' -and
+        $provisioner -like '*ProvisioningWorkerCommand*') 'provisioner block'
+    $ignored = Get-Content -LiteralPath (Join-Path (Split-Path -Parent $source) '.gitignore')
+    Assert-Case 'T3-2: the secret store''s folders are git-ignored' ($ignored -contains 'devstack/.secrets/') 'not ignored'
+
+    $savedEnv = Get-Content -LiteralPath (Join-Path $work 'stack.env')
+    Write-StackEnv ($validEnv + @('PLATFORM_DB_PASSWORD=Made-Up-Pw2!', 'PORTAL_ENABLED=true'))
+    $config = Get-StackConfig
+    Set-ComposeEnvironment $config $null
+    Assert-Case 'T3-2: the portal turns the worker''s profile on' ($env:COMPOSE_PROFILES -split ',' -contains 'portal') $env:COMPOSE_PROFILES
+    $message = ''; try { Initialize-Provisioner $config } catch { $message = $_.Exception.Message }
+    Assert-Case 'T3-2: a missing provisioner password names the setting' ($message -like '*PROVISIONER_DB_PASSWORD is not set*') $message
+    Write-StackEnv ($validEnv + @('PLATFORM_DB_PASSWORD=Made-Up-Pw2!', 'PORTAL_ENABLED=true', 'PROVISIONER_DB_PASSWORD=Made-Up-Pw2!'))
+    $message = ''; try { Initialize-Provisioner (Get-StackConfig) } catch { $message = $_.Exception.Message }
+    Assert-Case 'T3-2: the provisioner''s password is its own' ($message -like '*must be a password of its own*') $message
+    Write-StackEnv ($validEnv + @('PLATFORM_DB_PASSWORD=Made-Up-Pw2!', 'PORTAL_ENABLED=true', 'PROVISIONER_DB_PASSWORD=Made-Up-Pw12!'))
+    $global:DevstackDockerCalls.Clear()
+    Initialize-Provisioner (Get-StackConfig)
+    $calls = $global:DevstackDockerCalls -join "`n"
+    Assert-Case 'T3-2: the provisioner login creates databases and logins, its password by name only' (
+        $calls -like '*-e DEVSTACK_LOGIN_PASSWORD*' -and $calls -like '*ALTER SERVER ROLE `[dbcreator`] ADD MEMBER `[pos_provisioner`]*' -and
+        $calls -like '*ALTER SERVER ROLE `[securityadmin`] ADD MEMBER `[pos_provisioner`]*' -and -not $calls.Contains('Made-Up-Pw12!') -and
+        $null -eq [Environment]::GetEnvironmentVariable('DEVSTACK_LOGIN_PASSWORD')) $calls
+    Assert-Case 'T3-2: the secret store''s folders are made' ((Test-Path (Join-Path $work '.secrets\app')) -and
+        (Test-Path (Join-Path $work '.secrets\worker'))) 'missing'
+    Write-StackEnv $savedEnv
+    $config = Get-StackConfig
 
     # --- check-all.ps1 with every step skipped: passes, reports each step, keeps a log folder ---
     $checkAll = Join-Path $work 'scripts\check-all.ps1'
