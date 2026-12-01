@@ -17,6 +17,10 @@ spring:
   # command (MigrateCustomersCommand) before the app starts, never by Spring Boot at start-up.
   flyway:
     enabled: false
+  # T3-4: a CSV import is at most 1 MB (CsvFile); the upload limit is above it so the import's own message is returned.
+  servlet:
+    multipart:
+      max-file-size: 2MB
 
 server:
   port: ${SERVER_PORT:8080}

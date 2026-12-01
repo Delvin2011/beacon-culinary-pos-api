@@ -58,6 +58,7 @@ Test classes (all in `src/test/java/com/optimumscs/pos/`):
 | POOL | `tenancy/routing/CustomerPoolsIntegrationTests` |
 | BRAND | `tenancy/web/CustomerBrandingIntegrationTests` |
 | LINK | `tenancy/web/CustomerLinksIntegrationTests` |
+| IMP | `tenancy/crosscustomer/CrossCustomerImportIntegrationTests` (T3-4) |
 
 Two columns are answered once for every area:
 
@@ -81,6 +82,7 @@ Two columns are answered once for every area:
 | Menus, prices, meal periods (no PLU codes exist: an item is its name and price) | AREA `menu_theSameItem_hasEachCustomersOwnPrice_…` | ISO `requiresNewTransactionTemplate_alwaysOnMenu_…`; AREA (meal periods) | AREA (same: `/menu/today`, `/admin/meal-periods`) | TOK | n/a: not cached | n/a | n/a |
 | Locations and stock requests | AREA `locationsAndStockRequests_areEachCustomersOwn` | AREA (same) | AREA (same) | TOK | n/a: not cached | n/a | n/a |
 | Staff, roles, invites | AREA `staff_theSameEmail_isEachCustomersOwnPerson` | AREA (same) | AREA (same) | TOK `anInviteTokenFromAlpha_meansNothingAtBravo` | n/a: not cached | n/a | LINK `anInvite_linksToTheCustomersOwnPrimaryHost` |
+| CSV imports (T3-4) | IMP `anImportAtAlpha_isAlphasAlone_andTheSameFilesAtBravo_createBravosOwn` | IMP (same: stock items, menu items, staff and their invites, `import_runs`) | n/a: an import lists nothing but its own result | TOK | n/a: not cached | n/a: none | n/a: links are in the staff row |
 | Site settings, receipt settings, branding | BRAND `eachAddress_getsItsOwnCustomersName_…` | AREA `settings_aChangeAtAlpha_isNotSeenAtBravo_evenOnceBravosAreCached` | n/a: single records | TOK | AREA (same: the settings snapshot) | n/a | n/a |
 | Reports and dashboard | ISO `theDashboardsReadOnlyTemplate_readsTheCurrentCustomersDatabase`; E2E 1 (shift readings) | n/a: reports don't write (a Z is a customer's own close, its own database) | AREA `reportsAndDashboard_alphasSale_isNotInBravosFigures_evenFromTheCache` | TOK | AREA (same: the dashboard cache) | n/a: no job | n/a |
 | Kitchen, bar, board, order streams | AREA `publicBoardAndBarStream_showOnlyTheCustomersOwn` | n/a: streams don't write | n/a | n/a: the board needs no sign-in; the others: TOK | FILT (kitchen); ADDR `aStream_isOpenedAsItsCustomer_…`; AREA (bar, board); E2E 1 | n/a | n/a |

@@ -268,6 +268,17 @@ try {
     try { & $reset *> $null; $code = $LASTEXITCODE } catch { $code = "threw: $($_.Exception.Message)" }
     $touched = $global:DevstackDockerCalls | Where-Object { $_ -like 'run *' -or $_ -like '*compose*stop*' }
     Assert-Case 'reset does nothing without RESET typed exactly' ($code -eq 1 -and -not $touched) "exit $code; docker: $($touched -join ' | ')"
+
+    # --- down.ps1 stops every profile compose.yaml uses (T3-2 left the provisioner running) ---
+    $global:DevstackDockerCalls.Clear()
+    $env:COMPOSE_PROFILES = ''
+    try { & (Join-Path $work 'scripts\down.ps1') *> $null } catch { }
+    $used = [regex]::Matches((Get-Content -Raw (Join-Path $work 'compose.yaml')), 'profiles:\s*\[([^\]]+)\]') |
+        ForEach-Object { $_.Groups[1].Value -split ',' } | ForEach-Object { $_.Trim(" '`"") } | Sort-Object -Unique
+    $listed = $env:COMPOSE_PROFILES -split ','
+    $missing = @($used | Where-Object { $listed -notcontains $_ })
+    $downCalled = @($global:DevstackDockerCalls | Where-Object { $_ -like '*compose*down*' }).Count -gt 0
+    Assert-Case 'down stops every compose profile' ($used.Count -ge 3 -and $missing.Count -eq 0 -and $downCalled) "profiles '$env:COMPOSE_PROFILES'; missing: $($missing -join ',')"
 } finally {
     Remove-Item Function:\docker, Function:\Read-Host -ErrorAction SilentlyContinue
     Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue

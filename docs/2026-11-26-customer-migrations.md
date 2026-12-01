@@ -204,5 +204,5 @@ Invoke-MigrateCustomers $config @('--customer', 'testcustomer') # UNCHANGED, MIG
 | `PlatformMigrationIntegrationTests`, `TenantRegisterCommandIntegrationTests` | V2's columns, both or neither; register, keep and show the migration secret names |
 | `devstack.tests.ps1` (+7) | The migration login settings, each login's rights, the command's container call carrying secrets by name only |
 
-The test-only migration `src/test/resources/db/t1-4-probe/V117__t1_4_probe.sql` never reaches the jar; only the tests
-pass its location to the command.
+The test-only migration `src/test/resources/db/t1-4-probe/V118__t1_4_probe.sql` (V117 until T3-4 added a real V117)
+never reaches the jar; only the tests pass its location to the command.
