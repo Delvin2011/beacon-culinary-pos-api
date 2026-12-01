@@ -49,6 +49,12 @@ function Add-Result([string] $Step, [bool] $Passed, [string] $Detail) {
     if (-not $Passed) { throw "stopped at: $Step" }
 }
 
+<# A field of a parsed response, or $null when it has none (the scripts run under Set-StrictMode). #>
+function Get-Field($Object, [string] $Name) {
+    if ($null -ne $Object -and $Object.PSObject.Properties.Name -contains $Name) { return $Object.$Name }
+    return $null
+}
+
 <# The portal session: the POS_PORTAL cookie, typed hidden; the XSRF-TOKEN cookie comes from /portal/me. #>
 function New-PortalClient([string] $Prompt) {
     $secure = Read-Host $Prompt -AsSecureString
@@ -140,19 +146,23 @@ try {
 
     $create = Invoke-Portal $session 'POST' '/portal/customers' @{ slug = $slug; name = 'Onboarding check'; firstAdminEmail = $email; firstAdminName = 'Check Admin' }
     $created = $create.Status -eq 202
-    Add-Result 'customer created (202, queued)' $created "HTTP $($create.Status)$(if ($create.Json.code) { " $($create.Json.code)" })"
+    $code = Get-Field $create.Json 'code'
+    Add-Result 'customer created (202, queued)' $created "HTTP $($create.Status)$(if ($code) { " $code" })"
 
     $deadline = (Get-Date).AddMinutes(3)
     do {
         Start-Sleep -Seconds 3
         $detail = Invoke-Portal $session 'GET' "/portal/customers/$slug" $null
-        $state = $detail.Json.customer.status
-        $open = $detail.Json.customer.openRequest
+        $summary = Get-Field $detail.Json 'customer'
+        $state = Get-Field $summary 'status'
+        $open = Get-Field $summary 'openRequest'
     } while ($state -eq 'PROVISIONING' -and $open -and (Get-Date) -lt $deadline)
-    $failure = if ($state -ne 'ACTIVE' -and $detail.Json.requests) { $detail.Json.requests[0].message } else { $state }
+    $requests = @(Get-Field $detail.Json 'requests')
+    $failure = if ($state -ne 'ACTIVE' -and $requests.Count -gt 0 -and $requests[0]) { Get-Field $requests[0] 'message' } else { $state }
     Add-Result 'provisioned by the worker (ACTIVE)' ($state -eq 'ACTIVE') $failure
-    $done = @($detail.Json.checklist.items | Where-Object done | ForEach-Object key) -join ', '
-    Write-Host "       checklist: $($detail.Json.checklist.done)/$($detail.Json.checklist.total) ($done)"
+    $checklist = Get-Field $detail.Json 'checklist'
+    $done = @(@(Get-Field $checklist 'items') | Where-Object { (Get-Field $_ 'done') -eq $true } | ForEach-Object { Get-Field $_ 'key' }) -join ', '
+    Write-Host "       checklist: $(Get-Field $checklist 'done')/$(Get-Field $checklist 'total') ($done)"
 
     Add-Result 'its address answers' ((Wait-CustomerHealth 200) -eq 200) $customer
     $invite = Invoke-Portal $session 'POST' "/portal/customers/$slug/first-admin-invite" $null
@@ -185,8 +195,8 @@ try {
     Add-Result 'its address answers 200' ((Wait-CustomerHealth 200) -eq 200) ''
 
     $archive = Invoke-Portal $session 'POST' "/portal/customers/$slug/archive" @{ reason = 'onboarding check' }
-    if ($archive.Status -eq 401 -and $archive.Json.code -eq 'RECENT_SIGN_IN_REQUIRED') {
-        Write-Problem "Archiving needs a sign-in in the last 10 minutes: open $portal$($archive.Json.details.signInUrl), sign in, then paste the new cookie."
+    if ($archive.Status -eq 401 -and (Get-Field $archive.Json 'code') -eq 'RECENT_SIGN_IN_REQUIRED') {
+        Write-Problem "Archiving needs a sign-in in the last 10 minutes: open $portal$(Get-Field (Get-Field $archive.Json 'details') 'signInUrl'), sign in, then paste the new cookie."
         $session.Client.Dispose()
         $session = New-PortalClient "Your new POS_PORTAL cookie (hidden)"
         $null = Invoke-Portal $session 'GET' '/portal/me' $null
