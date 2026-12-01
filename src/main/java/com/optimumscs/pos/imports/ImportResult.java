@@ -18,8 +18,16 @@ public final class ImportResult {
     public record RowError(Integer row, String message) {
     }
 
-    /** A new staff member's set-up link: returned once, in the apply response, never stored or logged. */
-    public record IssuedLink(int row, long staffId, String name, String link, Instant expiresAt) {
+    /**
+     * A new staff member's set-up link and its token, as POST /admin/staff returns them (the link is null when the
+     * customer has no address, e.g. a single-customer install): returned once, in the apply response, never stored
+     * or logged.
+     */
+    public record IssuedLink(int row, long staffId, String name, String token, String link, Instant expiresAt) {
+        @Override
+        public String toString() {
+            return "IssuedLink[row=" + row + ", staffId=" + staffId + ", token=<hidden>, expiresAt=" + expiresAt + "]";
+        }
     }
 
     /** A row's own problem, found by an importer before or instead of calling a service. */
