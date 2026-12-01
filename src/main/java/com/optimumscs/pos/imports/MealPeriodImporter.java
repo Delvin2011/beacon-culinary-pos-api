@@ -19,7 +19,7 @@ import java.util.Objects;
  */
 @Component
 class MealPeriodImporter implements Importer {
-    private static final Map<String, String> COLUMNS = Map.of(
+    private static final Map<String, String> COLUMNS = ImportErrors.columns(
             "name", "NAME", "startTime", "START", "endTime", "END", "sortOrder", "SORT ORDER");
 
     private final MealPeriodAdminService service;

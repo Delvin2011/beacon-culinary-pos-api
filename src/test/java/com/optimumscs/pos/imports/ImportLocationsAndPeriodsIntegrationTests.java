@@ -41,6 +41,8 @@ class ImportLocationsAndPeriodsIntegrationTests {
 
     private String adminToken;
     private long runsBefore;
+    /** Locations are deactivated, never deleted, after a test: each run uses a new name. */
+    private final String bar = "T34 Bar " + java.util.UUID.randomUUID().toString().substring(0, 8);
 
     @BeforeEach
     void setUp() throws Exception {
@@ -67,8 +69,8 @@ class ImportLocationsAndPeriodsIntegrationTests {
                 NAME,KIND,SORT ORDER
                 Main Store,PRIMARY,10
                 Kitchen,,25
-                T34 Coffee Bar,SECONDARY,
-                """;
+                %s,SECONDARY,
+                """.formatted(bar);
 
         var body = send("locations", "validate", file, 200);
 
@@ -76,7 +78,7 @@ class ImportLocationsAndPeriodsIntegrationTests {
         assertThat(body.get("rows").asInt()).isEqualTo(3);
         assertThat(summary(body)).isEqualTo(Map.of("create", 1, "update", 1, "unchanged", 1, "skipped", 0));
         assertThat(body.get("errors")).isEmpty();
-        assertThat(activeLocations("T34 Coffee Bar")).isZero();
+        assertThat(activeLocations(bar)).isZero();
         assertThat(sortOrder("Kitchen")).isEqualTo(20);
         assertThat(runs()).isEmpty();
     }
@@ -87,14 +89,14 @@ class ImportLocationsAndPeriodsIntegrationTests {
                 NAME,KIND,SORT ORDER
                 Main Store,PRIMARY,10
                 Kitchen,,25
-                T34 Coffee Bar,SECONDARY,
-                """;
+                %s,SECONDARY,
+                """.formatted(bar);
 
         var body = send("locations", "apply", file, 200);
 
         assertThat(body.get("applied").asBoolean()).isTrue();
         assertThat(summary(body)).isEqualTo(Map.of("create", 1, "update", 1, "unchanged", 1, "skipped", 0));
-        assertThat(activeLocations("T34 Coffee Bar")).isEqualTo(1);
+        assertThat(activeLocations(bar)).isEqualTo(1);
         assertThat(sortOrder("Kitchen")).isEqualTo(25);
         var adminId = AuthTestHelper.adminId(mockMvc);
         assertThat(runs()).containsExactly(Map.of("data_type", "locations", "outcome", "APPLIED", "file_rows", 3,
@@ -103,8 +105,21 @@ class ImportLocationsAndPeriodsIntegrationTests {
         var again = send("locations", "apply", file, 200);
 
         assertThat(summary(again)).isEqualTo(Map.of("create", 0, "update", 0, "unchanged", 3, "skipped", 0));
-        assertThat(activeLocations("T34 Coffee Bar")).isEqualTo(1);
+        assertThat(activeLocations(bar)).isEqualTo(1);
         assertThat(runs()).hasSize(2);
+    }
+
+    @Test
+    void aRowWhoseOnlyMatchIsDeactivated_isRefused_notReactivatedOrDuplicated() throws Exception {
+        var file = "NAME\n" + bar + "\n";
+        send("locations", "apply", file, 200);
+        jdbc.update("UPDATE [locations] SET [active] = 0 WHERE [name] = ?", bar);
+
+        var body = send("locations", "apply", file, 400);
+
+        assertThat(errors(body)).containsExactly("2: The location '" + bar + "' is deactivated: activate it on the Locations screen first");
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM [locations] WHERE [name] = ?", Integer.class, bar)).isEqualTo(1);
+        assertThat(activeLocations(bar)).isZero();
     }
 
     @Test

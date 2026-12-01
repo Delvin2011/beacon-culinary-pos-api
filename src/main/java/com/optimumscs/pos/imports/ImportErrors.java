@@ -9,9 +9,13 @@ import com.optimumscs.pos.menu.MealPeriodRuleException;
 import com.optimumscs.pos.menu.MealPeriodValidationException;
 import com.optimumscs.pos.menu.MenuRuleException;
 import com.optimumscs.pos.staff.StaffExceptions;
+import jakarta.validation.ConstraintViolation;
 import jakarta.validation.Validator;
 
+import java.util.Collections;
 import java.util.Comparator;
+import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
 
@@ -44,12 +48,26 @@ final class ImportErrors {
         return null;
     }
 
+    /**
+     * A request field's column in the file, given as pairs (field, column) in the file's column order: a row's field
+     * errors are listed in that order, whatever order the service keeps them in.
+     */
+    static Map<String, String> columns(String... fieldsAndColumns) {
+        var columns = new LinkedHashMap<String, String>();
+        for (var i = 0; i + 1 < fieldsAndColumns.length; i += 2) {
+            columns.put(fieldsAndColumns[i], fieldsAndColumns[i + 1]);
+        }
+        return Collections.unmodifiableMap(columns);
+    }
+
     /** The request's Bean Validation rules, the ones its controller checks with @Valid: a row problem listing every one. */
     static void validate(Validator validator, Object request, Map<String, String> columns) {
         var violations = validator.validate(request);
         if (!violations.isEmpty()) {
+            var order = order(columns);
             throw new ImportResult.RowProblem(violations.stream()
-                    .sorted(Comparator.comparing(v -> v.getPropertyPath().toString()))
+                    .sorted(Comparator.comparing((ConstraintViolation<Object> v) -> v.getPropertyPath().toString(), order)
+                            .thenComparing(ConstraintViolation::getMessage))
                     .map(v -> column(v.getPropertyPath().toString(), columns) + ": " + v.getMessage())
                     .collect(Collectors.joining("; ")));
         }
@@ -64,8 +82,16 @@ final class ImportErrors {
 
     private static String fields(Map<?, ?> fields, Map<String, String> columns) {
         return fields.entrySet().stream()
+                .sorted(Comparator.comparing(entry -> String.valueOf(entry.getKey()), order(columns)))
                 .map(entry -> column(String.valueOf(entry.getKey()), columns) + ": " + entry.getValue())
                 .collect(Collectors.joining("; "));
+    }
+
+    /** Fields in the file's column order; fields with no column after them, by name. */
+    private static Comparator<String> order(Map<String, String> columns) {
+        var positions = List.copyOf(columns.keySet());
+        return Comparator.comparingInt((String field) -> positions.contains(field) ? positions.indexOf(field) : positions.size())
+                .thenComparing(Comparator.naturalOrder());
     }
 
     private static String column(String field, Map<String, String> columns) {

@@ -15,12 +15,12 @@ import java.util.Objects;
 /**
  * T3-4: stock locations, through LocationAdminService (the Locations screen). NAME, KIND (PRIMARY or SECONDARY; blank
  * is SECONDARY), SORT ORDER (optional). The PRIMARY row is the one primary location: a different name renames it. A
- * SECONDARY row matches a location by name, ignoring case (an active one first); a new one is created. Never
- * deactivates anything.
+ * SECONDARY row matches a location by name, ignoring case (an active one first); a new one is created. A row whose
+ * only match is deactivated is refused (activate it on the screen first). Never deactivates or activates anything.
  */
 @Component
 class LocationImporter implements Importer {
-    private static final Map<String, String> COLUMNS = Map.of("name", "NAME", "sortOrder", "SORT ORDER");
+    private static final Map<String, String> COLUMNS = ImportErrors.columns("name", "NAME", "sortOrder", "SORT ORDER");
 
     private final LocationAdminService service;
     private final LocationRepository repository;
@@ -85,6 +85,10 @@ class LocationImporter implements Importer {
         }
         if (match.get().getKind() == LocationKind.PRIMARY) {
             throw new ImportResult.RowProblem("'" + match.get().getName() + "' is the primary location: set KIND to PRIMARY");
+        }
+        if (!match.get().isActive()) {
+            throw new ImportResult.RowProblem("The location '" + match.get().getName()
+                    + "' is deactivated: activate it on the Locations screen first");
         }
         save(match.get(), name, sortOrder, result);
     }
