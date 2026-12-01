@@ -9,6 +9,8 @@ devstack/stack.env
 devstack/.state/
 # T1-1: check-all.ps1's logs.
 devstack/.logs/
+# T3-2: the provisioning worker's secret store on the local stack (generated database passwords).
+devstack/.secrets/
 
 ### STS ###
 .apt_generated

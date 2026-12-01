@@ -62,6 +62,12 @@ if ($sqlUp) {
         foreach ($name in Get-ManagedCustomers) {
             if (-not ($registered | Where-Object Slug -eq $name)) { Write-Problem "$name : not registered (up.ps1 registers it)"; $problems++ }
         }
+        # T3-2: the provisioning worker's queue: open requests, and each customer's last request if it failed.
+        foreach ($request in Get-ProvisioningRequests $config) {
+            $line = "{0,-16} {1} {2}{3}{4}" -f $request.Slug, $request.Kind, $request.State,
+                $(if ($request.Stage -ne '-') { " at $($request.Stage)" }), $(if ($request.Message -ne '-') { ": $($request.Message)" })
+            if ($request.State -eq 'FAILED') { Write-Problem $line } else { Write-Host "       $line" }
+        }
     }
 }
 
@@ -111,6 +117,11 @@ if (-not $caddyRunning) {
     Write-Host "   Customers served since the backend started (pools open): $(if ($served.Count) { $served -join ', ' } else { 'none yet' })"
 } else {
     Write-Problem "backend not healthy: docker compose -p $($config.StackName) logs backend"; $problems++
+}
+# T3-2: with the portal, the provisioning worker runs beside the backend.
+if ($config.PortalEnabled) {
+    if (Get-RunningContainerId $config 'provisioner') { Write-Ok 'provisioning worker running (provisioner)' }
+    else { Write-Problem "the provisioning worker is not running: docker compose -p $($config.StackName) logs provisioner"; $problems++ }
 }
 
 Write-Step 'This machine'

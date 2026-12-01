@@ -28,11 +28,16 @@ $script:CleanCustomer = 'testcustomer'
 # customer was "beaconculinary" until 2026-11-27; that name is kept free for the real customer (vendor portal, T3).
 $script:RetiredCustomers = @('beaconculinary')
 $script:CustomerNamePattern = '^[a-z][a-z0-9]{2,29}$'
-# T3-1: and the platform's own addresses (CustomerNames.RESERVED in the backend: admin, api, www, portal, platform).
+# T3-1, T3-2: and the platform's own addresses (CustomerNames.RESERVED in the backend).
 $script:ReservedNames = @('master', 'model', 'msdb', 'tempdb', 'sql', 'backend', 'frontend', 'caddy', 'api', 'www',
-    'admin', 'portal', 'platform')
+    'admin', 'portal', 'platform', 'app', 'auth', 'login', 'sso', 'status', 'mail', 'static', 'cdn', 'assets', 'help',
+    'support', 'docs', 'billing', 'internal')
 # T1-1: the platform database's own login (its password is PLATFORM_DB_PASSWORD).
 $script:PlatformLogin = 'pos_platform'
+# T3-2: the provisioning worker's login (creates databases and logins; its password is PROVISIONER_DB_PASSWORD), and the
+# secret store's two folders (git-ignored): app (the backend reads it) and worker (the worker and the migration command only).
+$script:ProvisionerLogin = 'pos_provisioner'
+$script:SecretsDir = Join-Path $script:DevstackRoot '.secrets'
 
 function Write-Step([string] $Text) { Write-Host "== $Text" -ForegroundColor Cyan }
 function Write-Ok([string] $Text) { Write-Host "   ok  $Text" -ForegroundColor Green }
@@ -95,6 +100,9 @@ function Get-StackConfig([string] $FrontendMode) {
         SmokePassword      = Get-Setting $values 'SMOKE_PASSWORD' ''
         PlatformDatabase   = Get-Setting $values 'PLATFORM_DATABASE' 'pos_platform'
         PlatformPassword   = Get-Setting $values 'PLATFORM_DB_PASSWORD' ''
+        # T3-2: the portal (T3-1) and, with it, the provisioning worker.
+        PortalEnabled      = (Get-Setting $values 'PORTAL_ENABLED' 'false') -eq 'true'
+        ProvisionerPassword = Get-Setting $values 'PROVISIONER_DB_PASSWORD' ''
         # The raw settings, for the customers' SECRET_<NAME>_DB_* values (never printed).
         Values             = $values
     }
@@ -154,6 +162,7 @@ function Set-ComposeEnvironment($Config, [string] $FrontendUpstream) {
     $profiles = @()
     if ($Config.SqlMode -eq 'container') { $profiles += 'sql' }
     if ($Config.FrontendMode -eq 'container') { $profiles += 'frontend' }
+    if ($Config.PortalEnabled) { $profiles += 'portal' }
     $env:COMPOSE_PROFILES = $profiles -join ','
     # Local builds only: no build record attached, so an unchanged image keeps its ID and its container isn't recreated.
     $env:BUILDX_NO_DEFAULT_ATTESTATIONS = '1'
@@ -634,6 +643,33 @@ function Invoke-TenantCommand($Config, [string[]] $Arguments) {
     }
 }
 
+<#
+    T3-2: the secret store's folders, made if missing (git-ignored): app for the backend (read-only there), worker for the
+    provisioning worker and the migration command only.
+#>
+function Initialize-SecretFolders {
+    foreach ($folder in 'app', 'worker') {
+        $null = New-Item -ItemType Directory -Path (Join-Path $script:SecretsDir $folder) -Force
+    }
+}
+
+<#
+    T3-2: the provisioning worker's login (with the portal only): it creates customer databases (dbcreator) and their
+    logins (securityadmin); stack-local rights, Azure's job identity gets dbmanager and loginmanager instead (T1-0b). The
+    password reaches sqlcmd as an environment variable, as for every login here. Errors name the setting, never a value.
+#>
+function Initialize-Provisioner($Config) {
+    Assert-LoginPassword 'PROVISIONER_DB_PASSWORD' $Config.ProvisionerPassword
+    if ($Config.ProvisionerPassword -ceq $Config.PlatformPassword) { throw 'PROVISIONER_DB_PASSWORD must be a password of its own, not PLATFORM_DB_PASSWORD''s.' }
+    Initialize-SecretFolders
+    $login = $script:ProvisionerLogin
+    $null = Invoke-StackSql $Config ("IF SUSER_ID(N'$login') IS NULL CREATE LOGIN [$login] WITH PASSWORD = N'" + '$(DEVSTACK_LOGIN_PASSWORD)' +
+        "', CHECK_POLICY = ON; ELSE ALTER LOGIN [$login] WITH PASSWORD = N'" + '$(DEVSTACK_LOGIN_PASSWORD)' + "'; " +
+        "IF IS_SRVROLEMEMBER('dbcreator', N'$login') = 0 ALTER SERVER ROLE [dbcreator] ADD MEMBER [$login]; " +
+        "IF IS_SRVROLEMEMBER('securityadmin', N'$login') = 0 ALTER SERVER ROLE [securityadmin] ADD MEMBER [$login];") `
+        'master' @{ DEVSTACK_LOGIN_PASSWORD = $Config.ProvisionerPassword }
+}
+
 <# The platform database: created with the collation if missing, its own login, and migrated. #>
 function Initialize-PlatformDatabase($Config) {
     Assert-PlatformSettings $Config
@@ -693,13 +729,18 @@ function Invoke-MigrateCustomers($Config, [string[]] $Arguments = @()) {
         $values["SECRET_${upper}_DB_MIGRATION_LOGIN"] = $secrets.MigrationLogin
         $values["SECRET_${upper}_DB_MIGRATION_PASSWORD"] = $secrets.MigrationPassword
     }
+    # T3-2: and the secret store's folders, read-only: the logins of the customers made in the portal.
+    $values['APP_SECRETS_DIRECTORIES'] = '/secrets/app,/secrets/worker'
+    Initialize-SecretFolders
     $passed = @()
     foreach ($key in $values.Keys) {
         [Environment]::SetEnvironmentVariable($key, [string]$values[$key])
         $passed += @('-e', $key)
     }
     try {
-        $dockerArgs = @('run', '--rm') + $passed + $target.DockerArgs + @('-v', "$($script:Jar):/app.jar:ro", $script:JavaImage,
+        $dockerArgs = @('run', '--rm') + $passed + $target.DockerArgs + @('-v', "$($script:Jar):/app.jar:ro",
+            '-v', "$(Join-Path $script:SecretsDir 'app'):/secrets/app:ro", '-v', "$(Join-Path $script:SecretsDir 'worker'):/secrets/worker:ro",
+            $script:JavaImage,
             'java', '-Duser.name=devstack', '-cp', '/app.jar', '-Dloader.main=com.optimumscs.pos.ops.MigrateCustomersCommand',
             'org.springframework.boot.loader.launch.PropertiesLauncher') + $Arguments
         $output = Invoke-Docker $dockerArgs
@@ -727,6 +768,21 @@ function Get-PlatformCustomers($Config) {
         $p = $_.Split('|')
         [pscustomobject]@{ Slug = $p[0].Trim(); Status = $p[1].Trim(); Hosts = $p[2].Trim(); Database = $p[3].Trim(); FromBaseline = $p[4].Trim() -eq '1'
                            SchemaVersion = $p[5].Trim(); LastUpdate = $p[6].Trim() }
+    })
+}
+
+<#
+    T3-2: the provisioning queue as status.ps1 shows it: every open request, and each customer's latest request when it
+    failed (slug, kind, state, stage, message; the messages are never secret).
+#>
+function Get-ProvisioningRequests($Config) {
+    if (-not (Test-PlatformDatabase $Config)) { return @() }
+    $rows = Invoke-StackSql $Config ("SELECT t.slug, r.kind, r.state, ISNULL(r.stage, '-'), ISNULL(REPLACE(LEFT(r.message, 200), '|', '/'), '-') " +
+        "FROM provisioning_requests r JOIN tenants t ON t.id = r.tenant_id WHERE r.state IN ('QUEUED', 'RUNNING') OR (r.state = 'FAILED' " +
+        "AND r.id = (SELECT MAX(l.id) FROM provisioning_requests l WHERE l.tenant_id = r.tenant_id)) ORDER BY r.id") $Config.PlatformDatabase
+    return @($rows | ForEach-Object {
+        $p = $_.Split('|')
+        [pscustomobject]@{ Slug = $p[0].Trim(); Kind = $p[1].Trim(); State = $p[2].Trim(); Stage = $p[3].Trim(); Message = $p[4].Trim() }
     })
 }
 

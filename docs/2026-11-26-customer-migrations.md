@@ -18,6 +18,7 @@ java -cp app.jar -Dloader.main=com.optimumscs.pos.ops.MigrateCustomersCommand \
 |---|---|
 | `APP_TENANCY_PLATFORM_URL`, `_USERNAME`, `_PASSWORD` | The platform database. The URL must not carry credentials. Its own migrations are applied first, as by every operator command |
 | `SECRET_<NAME>` | Each customer's **migration** login, by the secret names the platform database stores (section 2). Key Vault in T1-0b, behind the same `SecretResolver` |
+| `APP_SECRETS_DIRECTORIES` | T3-2: folders read after the environment (comma-separated), where the provisioning worker stores the logins of the customers made in the portal; `up.ps1` mounts the stack's two, read-only |
 
 **Which customers:**
 

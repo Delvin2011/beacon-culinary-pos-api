@@ -70,7 +70,7 @@ class TenantRegisterCommandIntegrationTests {
     @Test
     void migrate_bringsAnEmptyDatabaseToTheCurrentVersion() {
         assertThat(run("migrate")).isZero();
-        assertThat(out()).contains("Platform database at version 5");
+        assertThat(out()).contains("Platform database at version 6");
     }
 
     @Test
@@ -216,8 +216,8 @@ class TenantRegisterCommandIntegrationTests {
                 "unknown action", List.of("delete", "--slug", "abc"),
                 "unknown option", List.of("suspend", "--slug", "abc", "--force", "yes"));
         cases.forEach((label, args) -> assertThat(run(args.toArray(String[]::new))).as(label).isEqualTo(TenantRegisterCommand.USAGE));
-        // T3-1: the platform's own addresses are never a customer's (CustomerNames.RESERVED).
-        for (var reserved : List.of("admin", "api", "www", "portal", "platform")) {
+        // T3-1, T3-2: the platform's own addresses are never a customer's (CustomerNames.RESERVED).
+        for (var reserved : List.of("admin", "api", "www", "portal", "platform", "app", "status", "internal")) {
             assertThat(run("register", "--slug", reserved, "--name", "x", "--host", reserved + ".example", "--db-server", "sql",
                     "--db-name", "d", "--login-secret", "a-login", "--password-secret", "a-password", "--built-from-baseline", "true"))
                     .as(reserved).isEqualTo(TenantRegisterCommand.USAGE);

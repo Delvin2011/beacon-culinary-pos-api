@@ -1,8 +1,8 @@
 # Operator sign-in to the vendor portal (T3-1)
 
 OptimumSCS operators sign in to the vendor portal with their Microsoft work accounts (Microsoft Entra ID, OpenID
-Connect). This slice is sign-in, access control and the audit log only; customer management comes in T3-2, the portal's
-screens in T3-3.
+Connect). This slice is sign-in, access control and the audit log only; customer management is T3-2
+(`docs/2026-12-01-customer-management.md`), the portal's screens T3-3.
 
 Code: `src/main/java/com/optimumscs/pos/portal/`. Tests: `src/test/java/com/optimumscs/pos/portal/`.
 
@@ -129,11 +129,12 @@ value. The Entra endpoints are worked out from the tenant id (no metadata downlo
 |---|---|
 | `occurred_at` | UTC |
 | `operator_object_id`, `operator_name`, `operator_email` | Entra's object id, name and email as the ID token had them; NULL when the sign-in failed before Entra proved an identity |
-| `action` | `SIGN_IN`, `SIGN_IN_REFUSED`, `SIGN_IN_FAILED`, `SIGN_OUT` (T3-2 adds one per portal write) |
+| `action` | `SIGN_IN`, `SIGN_IN_REFUSED`, `SIGN_IN_FAILED`, `SIGN_OUT`; T3-2: one per portal write (`CUSTOMER_CREATE`, `CUSTOMER_SUSPEND`, `CUSTOMER_REACTIVATE`, `CUSTOMER_ARCHIVE`, `CUSTOMER_UPDATE_DATABASE`, `CUSTOMER_RETRY`, `FIRST_ADMIN_INVITE`), refusals included |
 | `target` | What the action was on (a customer's slug, T3-2) |
 | `result` | `SUCCEEDED`, `REFUSED`, `FAILED` |
 | `reason` | A fixed code, never a message: `NO_OPERATOR_ROLE`, or the OAuth2 error code (`ACCESS_DENIED`, `INVALID_ID_TOKEN`, …) |
 | `request_id` | The request's id, as in its log line |
+| `detail` | T3-2 (V6): the operator's own reason for a suspend or an archive; never a secret |
 
 Never a secret, a token, an authorisation code or a cookie. `GET /api/portal/audit?page=0&size=50` (operators only)
 answers `{items, page, size, hasMore}`, newest first, `size` 1 to 100. There is no operator table: Entra's app-role
@@ -148,6 +149,7 @@ assignments are the list of operators. Keeping rows for a set time is a later de
 | `GET /api/portal/me` | `{name, email}`; sets `XSRF-TOKEN` |
 | `GET /api/portal/audit` | The audit page (section 6) |
 | `POST /api/portal/logout` | Ends the session; 302 to Entra's sign-out, then `/portal/sign-in` |
+| `/api/portal/customers…` | T3-2's customer management: `docs/2026-12-01-customer-management.md`, section 1 |
 
 Not signed in: 401 with an empty body (never a redirect). Signed in without the role: there is no session.
 
