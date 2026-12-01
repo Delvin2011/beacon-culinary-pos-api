@@ -139,7 +139,7 @@ class NewDatabaseIntegrationTests {
     @Test
     void migrationsAfterTheBaselineApplyOnTop(@TempDir Path later) throws Exception {
         // A stand-in for the next real migration: it relies only on what both kinds of database have.
-        Files.writeString(later.resolve("V117__t07_probe.sql"), """
+        Files.writeString(later.resolve("V118__t07_probe.sql"), """
                 CREATE TABLE [t07_probe] ([id] INT NOT NULL PRIMARY KEY, [primary_location] NVARCHAR(50) NOT NULL);
                 INSERT INTO [t07_probe] ([id], [primary_location]) SELECT 1, [name] FROM [locations] WHERE [kind] = 'PRIMARY';
                 """);
@@ -148,12 +148,12 @@ class NewDatabaseIntegrationTests {
              var fullPath = ThrowawayDatabase.create(url, username, password, "OnTopFull")) {
             assertThat(run(fromBaseline)).isEqualTo(NewDatabaseCommand.OK);
             var onBaseline = fromBaseline.flyway("classpath:db/migration", "classpath:db/baseline", laterLocation).migrate();
-            assertThat(onBaseline.targetSchemaVersion).isEqualTo("117");
+            assertThat(onBaseline.targetSchemaVersion).isEqualTo("118");
             assertThat(onBaseline.migrationsExecuted).isEqualTo(1);
 
             fullPath.flyway("classpath:db/migration").migrate();
             var onFull = fullPath.flyway("classpath:db/migration", "classpath:db/baseline", laterLocation).migrate();
-            assertThat(onFull.targetSchemaVersion).isEqualTo("117");
+            assertThat(onFull.targetSchemaVersion).isEqualTo("118");
             assertThat(onFull.migrationsExecuted).as("the baseline is ignored on a database with history").isEqualTo(1);
             for (var db : List.of(fromBaseline, fullPath)) {
                 try (var c = db.connect()) {

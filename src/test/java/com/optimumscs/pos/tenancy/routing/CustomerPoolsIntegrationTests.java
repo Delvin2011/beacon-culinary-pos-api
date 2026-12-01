@@ -53,7 +53,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  * a and b (the right collation), c (the wrong one). Each connection goes to the current customer's database; pools
  * are made lazily, once under concurrent first use, closed when idle, suspended or moved; credentials come from the
  * SecretResolver and never appear in the output. T1-4: a and b are at the app's schema version; d is behind (V115) and
- * isn't served until it is updated and the recheck time has passed; e is ahead (a test-only V117) and is served.
+ * isn't served until it is updated and the recheck time has passed; e is ahead (a test-only V118) and is served.
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.NONE)
 @Tag(MultiCustomerIntegrationTest.TAG) // T1-10: the cross-customer suite
@@ -316,7 +316,7 @@ class CustomerPoolsIntegrationTests {
     @Test
     void aDatabaseAheadOfTheApp_isServed_withAWarning(CapturedOutput output) {
         assertThat(as("customere", this::owner)).isEqualTo("customere");
-        assertThat(output.getAll()).contains("tenancy: customer customere database is at schema version 117, ahead of the app's "
+        assertThat(output.getAll()).contains("tenancy: customer customere database is at schema version 118, ahead of the app's "
                 + AppSchemaVersion.latest().getVersion() + ": served");
     }
 

@@ -36,7 +36,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 /**
  * T1-4: MigrateCustomersCommand on throwaway databases (a platform database and customer databases on the test server).
- * A test-only migration (V117, src/test/resources/db/t1-4-probe) comes after the newest real one, so an update is real,
+ * A test-only migration (V118, src/test/resources/db/t1-4-probe) comes after the newest real one, so an update is real,
  * and fails where its table already exists. Full-history and baseline-built databases are updated, a second run does
  * nothing, a failure at one customer doesn't stop the next and a retry brings it back, --customer and --dry-run, which
  * statuses are taken, the collation check, two copies at once, and nothing secret in the output.
@@ -113,19 +113,19 @@ class MigrateCustomersCommandIntegrationTests {
         register("base-cafe", "ACTIVE", true, true);
 
         assertThat(run()).as(out() + err()).isEqualTo(MigrateCustomersCommand.OK);
-        assertThat(out()).containsPattern("base-cafe\\s+116\\s+117\\s+SUCCEEDED").containsPattern("full-cafe\\s+none\\s+117\\s+SUCCEEDED")
+        assertThat(out()).containsPattern("base-cafe\\s+117\\s+118\\s+SUCCEEDED").containsPattern("full-cafe\\s+none\\s+118\\s+SUCCEEDED")
                 .contains("Done.");
-        assertThat(history("full-cafe")).startsWith("1:SQL").contains("116:SQL", "117:SQL").noneMatch(v -> v.endsWith("SQL_BASELINE"));
-        assertThat(history("base-cafe")).containsExactly("116:SQL_BASELINE", "117:SQL");
-        assertThat(lastVersion("full-cafe")).isEqualTo("117");
-        assertThat(lastVersion("base-cafe")).isEqualTo("117");
+        assertThat(history("full-cafe")).startsWith("1:SQL").contains("117:SQL", "118:SQL").noneMatch(v -> v.endsWith("SQL_BASELINE"));
+        assertThat(history("base-cafe")).containsExactly("116:SQL_BASELINE", "117:SQL", "118:SQL");
+        assertThat(lastVersion("full-cafe")).isEqualTo("118");
+        assertThat(lastVersion("base-cafe")).isEqualTo("118");
         assertThat(runs()).containsExactly("base-cafe:MIGRATE:SUCCEEDED", "full-cafe:MIGRATE:SUCCEEDED");
         var fullHistory = history("full-cafe");
 
         assertThat(run()).isEqualTo(MigrateCustomersCommand.OK);
-        assertThat(out()).containsPattern("base-cafe\\s+117\\s+117\\s+UNCHANGED").containsPattern("full-cafe\\s+117\\s+117\\s+UNCHANGED");
+        assertThat(out()).containsPattern("base-cafe\\s+118\\s+118\\s+UNCHANGED").containsPattern("full-cafe\\s+118\\s+118\\s+UNCHANGED");
         assertThat(history("full-cafe")).isEqualTo(fullHistory);
-        assertThat(history("base-cafe")).containsExactly("116:SQL_BASELINE", "117:SQL");
+        assertThat(history("base-cafe")).containsExactly("116:SQL_BASELINE", "117:SQL", "118:SQL");
         assertThat(runs()).endsWith("base-cafe:MIGRATE:UNCHANGED", "full-cafe:MIGRATE:UNCHANGED");
         assertNoSecrets();
     }
@@ -137,19 +137,19 @@ class MigrateCustomersCommandIntegrationTests {
         customer("a-cafe").execute("CREATE TABLE [t1_4_probe] ([id] INT NOT NULL)");
 
         assertThat(run()).isEqualTo(MigrateCustomersCommand.FAILED);
-        assertThat(out()).containsPattern("a-cafe\\s+116\\s+-\\s+FAILED").containsPattern("b-cafe\\s+116\\s+117\\s+SUCCEEDED")
+        assertThat(out()).containsPattern("a-cafe\\s+117\\s+-\\s+FAILED").containsPattern("b-cafe\\s+117\\s+118\\s+SUCCEEDED")
                 .contains("a-cafe: ").contains("1 customer(s) not updated");
         assertThat(status("a-cafe")).isEqualTo("MIGRATION_FAILED");
         assertThat(status("b-cafe")).isEqualTo("ACTIVE");
         assertThat(lastVersion("a-cafe")).isNull();
-        assertThat(lastVersion("b-cafe")).isEqualTo("117");
+        assertThat(lastVersion("b-cafe")).isEqualTo("118");
         assertThat(runs()).containsExactly("a-cafe:MIGRATE:FAILED", "b-cafe:MIGRATE:SUCCEEDED");
         assertThat(runMessage("a-cafe")).contains("t1_4_probe").contains("ACTIVE -> MIGRATION_FAILED");
-        assertThat(history("a-cafe")).containsExactly("116:SQL_BASELINE");
+        assertThat(history("a-cafe")).containsExactly("116:SQL_BASELINE", "117:SQL");
 
         customer("a-cafe").execute("DROP TABLE [t1_4_probe]");
         assertThat(run()).as(out()).isEqualTo(MigrateCustomersCommand.OK);
-        assertThat(out()).containsPattern("a-cafe\\s+116\\s+117\\s+SUCCEEDED").containsPattern("b-cafe\\s+117\\s+117\\s+UNCHANGED");
+        assertThat(out()).containsPattern("a-cafe\\s+117\\s+118\\s+SUCCEEDED").containsPattern("b-cafe\\s+118\\s+118\\s+UNCHANGED");
         assertThat(status("a-cafe")).isEqualTo("ACTIVE");
         assertThat(runMessage("a-cafe")).contains("MIGRATION_FAILED -> ACTIVE");
         assertNoSecrets();
@@ -161,19 +161,19 @@ class MigrateCustomersCommandIntegrationTests {
         register("y-cafe", "ACTIVE", true, true);
 
         assertThat(run("--customer", "y-cafe", "--dry-run")).isEqualTo(MigrateCustomersCommand.OK);
-        assertThat(out()).contains("Dry run: nothing is changed.").containsPattern("y-cafe\\s+116\\s+117\\s+WOULD APPLY")
+        assertThat(out()).contains("Dry run: nothing is changed.").containsPattern("y-cafe\\s+117\\s+118\\s+WOULD APPLY")
                 .doesNotContain("x-cafe");
         assertThat(runs()).isEmpty();
-        assertThat(history("y-cafe")).containsExactly("116:SQL_BASELINE");
+        assertThat(history("y-cafe")).containsExactly("116:SQL_BASELINE", "117:SQL");
         assertThat(lastVersion("y-cafe")).isNull();
 
         assertThat(run("--customer", "y-cafe")).isEqualTo(MigrateCustomersCommand.OK);
-        assertThat(history("y-cafe")).containsExactly("116:SQL_BASELINE", "117:SQL");
-        assertThat(history("x-cafe")).containsExactly("116:SQL_BASELINE");
+        assertThat(history("y-cafe")).containsExactly("116:SQL_BASELINE", "117:SQL", "118:SQL");
+        assertThat(history("x-cafe")).containsExactly("116:SQL_BASELINE", "117:SQL");
         assertThat(runs()).containsExactly("y-cafe:MIGRATE:SUCCEEDED");
 
         assertThat(run("--dry-run")).isEqualTo(MigrateCustomersCommand.OK);
-        assertThat(out()).containsPattern("x-cafe\\s+116\\s+117\\s+WOULD APPLY").containsPattern("y-cafe\\s+117\\s+117\\s+UP TO DATE");
+        assertThat(out()).containsPattern("x-cafe\\s+117\\s+118\\s+WOULD APPLY").containsPattern("y-cafe\\s+118\\s+118\\s+UP TO DATE");
         assertThat(runs()).containsExactly("y-cafe:MIGRATE:SUCCEEDED");
 
         assertThat(run("--customer", "nobody")).isEqualTo(MigrateCustomersCommand.REFUSED);
@@ -193,7 +193,7 @@ class MigrateCustomersCommandIntegrationTests {
         register("s-cafe", "SUSPENDED", true, true);
 
         assertThat(run()).isEqualTo(MigrateCustomersCommand.FAILED);
-        assertThat(out()).containsPattern("m-cafe\\s+116\\s+117\\s+SUCCEEDED").containsPattern("n-cafe\\s+-\\s+-\\s+REFUSED")
+        assertThat(out()).containsPattern("m-cafe\\s+117\\s+118\\s+SUCCEEDED").containsPattern("n-cafe\\s+-\\s+-\\s+REFUSED")
                 .contains("n-cafe: no migration login registered").doesNotContain("p-cafe").doesNotContain("r-cafe").doesNotContain("s-cafe");
         assertThat(status("m-cafe")).isEqualTo("ACTIVE");
         assertThat(status("n-cafe")).as("refused: nothing changed").isEqualTo("ACTIVE");
@@ -201,13 +201,13 @@ class MigrateCustomersCommandIntegrationTests {
 
         assertThat(run("--customer", "s-cafe")).isEqualTo(MigrateCustomersCommand.OK);
         assertThat(status("s-cafe")).as("left as it is").isEqualTo("SUSPENDED");
-        assertThat(history("s-cafe")).containsExactly("116:SQL_BASELINE", "117:SQL");
+        assertThat(history("s-cafe")).containsExactly("116:SQL_BASELINE", "117:SQL", "118:SQL");
         assertThat(run("--customer", "p-cafe")).isEqualTo(MigrateCustomersCommand.OK);
         assertThat(status("p-cafe")).isEqualTo("PROVISIONING");
 
         assertThat(run("--customer", "r-cafe")).isEqualTo(MigrateCustomersCommand.REFUSED);
         assertThat(err()).contains("r-cafe is ARCHIVED");
-        assertThat(history("r-cafe")).containsExactly("116:SQL_BASELINE");
+        assertThat(history("r-cafe")).containsExactly("116:SQL_BASELINE", "117:SQL");
 
         secretValues.remove("m-cafe-db-migration-password");
         assertThat(run("--customer", "m-cafe")).isEqualTo(MigrateCustomersCommand.FAILED);
@@ -258,7 +258,7 @@ class MigrateCustomersCommandIntegrationTests {
         assertThat(db.queryForObject("SELECT COUNT(*) FROM flyway_schema_history WHERE success = 0", Integer.class)).isZero();
         var applied = messages.stream().mapToInt(m -> Integer.parseInt(m.replaceAll("^\\w+:(\\d+) migration.*$", "$1"))).sum();
         assertThat(applied).as("together the two copies applied every migration once: " + messages).isEqualTo(versions);
-        assertThat(lastVersion("twin-cafe")).isEqualTo("117");
+        assertThat(lastVersion("twin-cafe")).isEqualTo("118");
         assertThat(status("twin-cafe")).isEqualTo("ACTIVE");
     }
 
