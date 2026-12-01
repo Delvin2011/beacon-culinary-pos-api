@@ -32,6 +32,7 @@ The schema is `src/main/resources/db/platform/V1__platform.sql`, with its own Fl
 | `tenant_databases` | Customer (its database) | Server, port, database name, connection options, and the **names** of the login and password secrets. Two customers never share a database (`UQ_tenant_databases_location`). The options can't hold credentials (no `password`, `pwd`, `user`, `uid=`, `secret`). Secret names follow Key Vault's rule. Also: built from the baseline or full history, the expected collation, and the last migrated version and time (filled by the migration command, T1-4). T1-4 (`V2`): the **names** of the migration login's secrets, both or neither |
 | `provisioning_runs` | Change made by an operator (T1-4: and each `MIGRATE` run of the migration command) | Action, operator, start and finish, outcome `RUNNING`, `SUCCEEDED`, `UNCHANGED`, `REFUSED` or `FAILED`, and a message that is never a secret |
 | `operator_audit` | Operator sign-in, refusal, failure or sign-out (T3-1, `V4`; T3-2: every portal write) | `result` is `SUCCEEDED`, `REFUSED` or `FAILED`; the operator as Entra's object id, name and email; a fixed reason code, never a message, secret or token (`docs/2026-11-30-operator-sign-in.md`, section 6) |
+| `provisioning_requests` | Request from the portal to the provisioning worker (T3-2, `V6`) | `kind` PROVISION or MIGRATE; `state` QUEUED, RUNNING, SUCCEEDED or FAILED; a RUNNING one has a worker and a lease; at most one open request per customer. Each stage's `provisioning_runs` row points at its request (`request_id`). `docs/2026-12-01-customer-management.md` |
 
 **No secret value is ever stored here,** only secret names such as `demo-db-password`. Plans and
 entitlements (T2) come later as their own tables. Platform operators (T3-1) have no table: Entra ID's app-role
@@ -86,6 +87,10 @@ another TTL. Only `ACTIVE` customers will be served (T1-3); the directory report
 | Missing | `MissingSecretException`: `Secret 'demo-db-password' is not set (environment variable SECRET_DEMO_DB_PASSWORD)`. It names the secret, never a value |
 
 The resolver logs and caches nothing; callers use a value at once and keep no reference to it.
+
+T3-2: when `app.secrets.directories` (APP_SECRETS_DIRECTORIES) is set, a secret not in the environment is then read from
+those folders, where the provisioning worker stores the logins it makes (`FileSecretStore`; the web app is given the app
+folder only): `docs/2026-12-01-customer-management.md`, section 3.
 
 ## 5. Registering and changing customers: `TenantRegisterCommand`
 

@@ -245,6 +245,11 @@ captured, never shown. Because of it, the real first admin's `FirstAdminCommand`
 `https://admin.pos.localhost` with their Microsoft accounts. Off by default; `status.ps1` checks the portal only
 while it is on. Set-up and the manual check: `docs/2026-11-30-operator-sign-in.md`, sections 3 and 8.
 
+**Customer management (T3-2).** With the portal on, `up.ps1` also makes the provisioning worker's login
+(`PROVISIONER_DB_PASSWORD` in `stack.env`) and starts the `provisioner` container. Customers created in the portal are at
+`https://<slug>.pos.localhost`; their logins' passwords are in `devstack/.secrets/` (git-ignored). `onboarding-check.ps1`
+proves a full onboarding through the portal API: `docs/2026-12-01-customer-management.md`, section 6.
+
 ## 5. Logs
 
 ```powershell
@@ -357,7 +362,8 @@ old name) and the logins only it uses, after the same confirmation, saying so fi
 | `devstack/compose.yaml` | The four services, the network (`172.30.0.0/24`) and volumes |
 | `devstack/Caddyfile` | The gateway's routes |
 | `devstack/stack.env.example` | The settings, names only |
-| `devstack/scripts/*.ps1` | up, down, status, reset, new-customer, plan-today, smoke, check-all, secret-scan; `_common.ps1` is shared |
+| `devstack/scripts/*.ps1` | up, down, status, reset, new-customer, plan-today, smoke, check-all, secret-scan, onboarding-check (T3-2); `_common.ps1` is shared |
 | `devstack/scripts/tests/devstack.tests.ps1` | Script tests without Docker (run by `DevstackScriptsTest`) |
 | `devstack/.state/` | Git-ignored: customers made with `new-customer.ps1`, status snapshots |
+| `devstack/.secrets/` | Git-ignored (T3-2): the provisioning worker's secret store, `app` (the backend reads it) and `worker` |
 | `src/main/resources/db/platform/` | The platform database's migrations (T1-1) |
