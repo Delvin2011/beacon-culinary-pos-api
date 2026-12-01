@@ -13,8 +13,8 @@ param([switch] $Volumes)
 $config = Get-StackConfig
 Assert-Docker
 Set-ComposeEnvironment $config 'no-frontend.invalid:3000'
-# Every profile, so the SQL and frontend containers stop too whatever the current settings say.
-$env:COMPOSE_PROFILES = 'sql,frontend'
+# Every profile, so the SQL, frontend and provisioner containers stop too whatever the current settings say.
+$env:COMPOSE_PROFILES = 'sql,frontend,portal'
 
 if ($Volumes) {
     Write-Host "This deletes every database in the $($config.StackName) SQL container and Caddy's certificate authority." -ForegroundColor Yellow
