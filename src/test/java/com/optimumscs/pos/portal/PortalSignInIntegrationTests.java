@@ -62,6 +62,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
         "app.portal.entra.tenant-id=" + MockEntra.TENANT,
         "app.portal.entra.client-id=" + MockEntra.CLIENT_ID,
         "SECRET_PORTAL_ENTRA_CLIENT_SECRET=" + PortalSignInIntegrationTests.CLIENT_SECRET,
+        // Written as an operator might; /portal/me answers it normalised, as customers' addresses use it.
+        "app.customers.base-domain=POS.Example.Test",
         // As on the stack and in Azure: the gateway removes /api, so the API's addresses carry it and the pages don't.
         "cookie.path-prefix=/api"})
 @AutoConfigureMockMvc
@@ -122,7 +124,8 @@ class PortalSignInIntegrationTests {
 
         var me = mvc.perform(portal(get("/portal/me")).session(signIn.session())).andExpect(status().isOk())
                 .andExpect(jsonPath("$.name").value("Ann Operator"))
-                .andExpect(jsonPath("$.email").value("ann@optimumscs.com")).andReturn();
+                .andExpect(jsonPath("$.email").value("ann@optimumscs.com"))
+                .andExpect(jsonPath("$.baseDomain").value("pos.example.test")).andReturn();
         assertThat(me.getResponse().getCookie("XSRF-TOKEN")).as("the frontend's CSRF cookie").isNotNull();
 
         assertThat(rows()).singleElement().satisfies(row -> {
@@ -186,6 +189,27 @@ class PortalSignInIntegrationTests {
     void freshAsksEntraForTheCredentialsAgain() throws Exception {
         assertThat(start(new MockHttpSession(), "?fresh=true")).containsEntry("prompt", "login");
         assertThat(start(new MockHttpSession(), "")).doesNotContainKey("prompt");
+    }
+
+    /** T3 follow-up: a fresh sign-in lands back on the portal page it was asked from; anything else on the customer list. */
+    @Test
+    void aFreshSignIn_returnsToThePortalPage_andAnyOtherAddressLandsOnTheCustomerList() throws Exception {
+        assertThat(landing("/portal/customers/abc-shop")).isEqualTo("https://" + PORTAL + "/portal/customers/abc-shop");
+        for (var refused : List.of("https://evil.example/portal/customers/abc", "//evil.example", "/\\evil", "/other/page",
+                "/portal/../evil", "/portal//evil.example", "/portal/x?next=//evil", "")) {
+            assertThat(landing(refused)).as(refused).isEqualTo("https://" + PORTAL + "/portal");
+        }
+    }
+
+    /** A fresh sign-in started with this returnTo (sent as a browser sends it), and where its end redirects. */
+    private String landing(String returnTo) throws Exception {
+        var session = new MockHttpSession();
+        var start = mvc.perform(portal(get("/portal/oauth2/authorization/entra")).session(session)
+                .param("fresh", "true").param("returnTo", returnTo)).andExpect(status().isFound()).andReturn();
+        var authorize = query(start.getResponse().getRedirectedUrl());
+        ENTRA.nextSignIn(operator(), authorize.get("nonce"), ENTRA.issuer());
+        return mvc.perform(portal(get("/portal/login/oauth2/code/entra")).session(session)
+                .param("code", CODE).param("state", authorize.get("state"))).andReturn().getResponse().getRedirectedUrl();
     }
 
     @Test

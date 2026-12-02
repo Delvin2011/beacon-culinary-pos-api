@@ -137,7 +137,7 @@ With `SQL_MODE=host` the old database is on your own server: a full `reset.ps1` 
 | `down.ps1` | Stops everything; databases and the certificate authority are kept |
 | `status.ps1` | Containers, databases (collation, Flyway version, row counts), the platform database and its customers (T1-4: each one's schema version and last update), health, hosts file, certificate |
 | `smoke.ps1` | The end-to-end check (section 6) |
-| `reset.ps1` | Drops and recreates the stack's databases in their starting state, the platform database included, and registers the customers again; you type `RESET`. `-Customer <name>` for one |
+| `reset.ps1` | Drops and recreates the stack's databases in their starting state, the platform database included, and registers the customers again; you type `RESET`. `-Customer <name>` for one. A full reset also removes every customer made in the portal (T3-2): its database `pos_<slug>`, its two logins, its secret files in `.secrets` and its platform rows, each listed before you type `RESET` |
 | `new-customer.ps1 <name>` | A new clean customer database, as a real new customer gets, registered in the platform database; needs `SECRET_<NAME>_DB_LOGIN`, `_PASSWORD`, `_DB_MIGRATION_LOGIN` and `_DB_MIGRATION_PASSWORD` in `stack.env` (section 4) |
 | `plan-today.ps1` | Makes today's demo meals sellable in the active customer's database, to ring up a sale by hand (below) |
 | `down.ps1 -Volumes` | Deletes everything, including the SQL data and the certificate authority; you type `DELETE` |
@@ -335,6 +335,8 @@ authentication allowed. The containers reach it as `host.docker.internal`. The d
 `new-customer.ps1`); it never touches others such as the test suite's `PosTest`. Don't point it at a server whose
 `demo` database you want to keep. A full reset also drops a leftover `beaconculinary` database (the demo customer's
 old name) and the logins only it uses, after the same confirmation, saying so first; nothing when there is none.
+Customers made in the portal are removed only from the stack's own SQL Server container: with `SQL_MODE=host`, a full
+reset that finds any stops before changing anything.
 
 ## 9. Troubleshooting
 

@@ -1,5 +1,7 @@
 package com.optimumscs.pos.portal;
 
+import com.optimumscs.pos.tenancy.HostNames;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.core.oidc.user.OidcUser;
@@ -18,12 +20,16 @@ import org.springframework.web.bind.annotation.RestController;
 @ConditionalOnProperty(name = "app.portal.enabled", havingValue = "true")
 public class PortalController {
     private final OperatorAudit audit;
+    private final String baseDomain;
 
-    public PortalController(OperatorAudit audit) {
+    public PortalController(OperatorAudit audit, @Value("${app.customers.base-domain:pos.localhost}") String baseDomain) {
         this.audit = audit;
+        this.baseDomain = HostNames.normalise(baseDomain)
+                .orElseThrow(() -> new IllegalStateException("app.customers.base-domain is not a host name"));
     }
 
-    public record Me(String name, String email) {
+    /** baseDomain: where customers' addresses go (&lt;slug&gt;.&lt;baseDomain&gt;), for the portal's address preview. */
+    public record Me(String name, String email, String baseDomain) {
     }
 
     /** The signed-in operator, for the portal's header. Also sets the XSRF-TOKEN cookie on the frontend's first call. */
@@ -31,7 +37,7 @@ public class PortalController {
     public Me me(@AuthenticationPrincipal OidcUser operator, CsrfToken csrf) {
         csrf.getToken();
         var who = PortalOperators.identity(operator);
-        return new Me(who.name(), who.email());
+        return new Me(who.name(), who.email(), baseDomain);
     }
 
     /** Newest first, paged (size 1 to 100). */

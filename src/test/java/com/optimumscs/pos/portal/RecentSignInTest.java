@@ -1,10 +1,14 @@
 package com.optimumscs.pos.portal;
 
 import com.optimumscs.pos.portal.RecentSignIn.RecentSignInRequiredException;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.security.oauth2.core.oidc.OidcIdToken;
 import org.springframework.security.oauth2.core.oidc.user.DefaultOidcUser;
 import org.springframework.security.oauth2.core.oidc.user.OidcUser;
+import org.springframework.web.context.request.RequestContextHolder;
+import org.springframework.web.context.request.ServletRequestAttributes;
 
 import java.time.Clock;
 import java.time.Duration;
@@ -33,6 +37,36 @@ class RecentSignInTest {
                 RecentSignInRequiredException.class);
         assertThat(refused).isNotNull();
         assertThat(refused.signInUrl()).isEqualTo("/api/portal/oauth2/authorization/entra?fresh=true");
+    }
+
+    @AfterEach
+    void noRequest() {
+        RequestContextHolder.resetRequestAttributes();
+    }
+
+    /** T3 follow-up: the fresh sign-in returns to the portal page the refused request came from, and only to one. */
+    @Test
+    void theSignInAddress_carriesThePortalPageTheRequestCameFrom() {
+        var portal = new PortalProperties();
+        portal.setBaseUrl("https://admin.pos.localhost");
+        var atPortal = new RecentSignIn(portal, Clock.fixed(NOW, ZoneOffset.UTC), "/api");
+
+        assertThat(refusedFrom(atPortal, "https://admin.pos.localhost/portal/customers/abc-shop?tab=runs"))
+                .isEqualTo("/api/portal/oauth2/authorization/entra?fresh=true&returnTo=%2Fportal%2Fcustomers%2Fabc-shop");
+        for (var elsewhere : new String[]{null, "https://evil.example/portal/customers/abc", "https://admin.pos.localhost/",
+                "https://admin.pos.localhost/portal/../x", "https://demo.pos.localhost/portal/customers/abc"}) {
+            assertThat(refusedFrom(atPortal, elsewhere)).as(String.valueOf(elsewhere))
+                    .isEqualTo("/api/portal/oauth2/authorization/entra?fresh=true");
+        }
+    }
+
+    private static String refusedFrom(RecentSignIn recentSignIn, String referer) {
+        var request = new MockHttpServletRequest("POST", "/portal/customers/abc-shop/archive");
+        if (referer != null) {
+            request.addHeader("Referer", referer);
+        }
+        RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(request));
+        return catchThrowableOfType(() -> recentSignIn.require(operator(null)), RecentSignInRequiredException.class).signInUrl();
     }
 
     @Test

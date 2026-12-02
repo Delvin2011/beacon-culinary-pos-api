@@ -53,6 +53,14 @@ try {
         Assert-Case "name refused: '$bad'" $refused 'accepted'
     }
 
+    # --- every name the backend reserves (CustomerNames.RESERVED, the one source) is in the scripts' list too ---
+    $namesJava = Join-Path (Split-Path -Parent $source) 'src\main\java\com\optimumscs\pos\tenancy\CustomerNames.java'
+    $declared = [regex]::Match((Get-Content -Raw -LiteralPath $namesJava), 'RESERVED\s*=\s*Set\.of\(([^)]*)\)').Groups[1].Value
+    $backendNames = @([regex]::Matches($declared, '"([a-z0-9-]+)"') | ForEach-Object { $_.Groups[1].Value })
+    $absent = @($backendNames | Where-Object { $ReservedNames -notcontains $_ })
+    Assert-Case 'the scripts reserve every name CustomerNames.RESERVED does' ($backendNames.Count -ge 19 -and $absent.Count -eq 0) `
+        "read $($backendNames.Count) name(s); missing: $($absent -join ', ')"
+
     $config = Get-StackConfig
     Assert-Case 'defaults' ($config.SqlMode -eq 'container' -and
         $config.SqlUser -eq 'sa' -and $config.SqlHostPort -eq 14333 -and $config.HttpsPort -eq 443 -and
@@ -266,8 +274,79 @@ try {
     $global:DevstackAnswer = 'reset'
     $global:LASTEXITCODE = 0
     try { & $reset *> $null; $code = $LASTEXITCODE } catch { $code = "threw: $($_.Exception.Message)" }
-    $touched = $global:DevstackDockerCalls | Where-Object { $_ -like 'run *' -or $_ -like '*compose*stop*' }
+    # T3 follow-up: a full reset reads (SELECT) before asking, to list the customers made in the portal; nothing more.
+    $changes = '*compose*stop*', '*DROP *', '*CREATE *', '*ALTER *', '*DELETE *'
+    $touched = $global:DevstackDockerCalls | Where-Object { $call = $_; @($changes | Where-Object { $call -like $_ }).Count -gt 0 }
     Assert-Case 'reset does nothing without RESET typed exactly' ($code -eq 1 -and -not $touched) "exit $code; docker: $($touched -join ' | ')"
+
+    # --- T3 follow-up: a full reset lists the customers made in the portal before asking, and removes them only after ---
+    # The stand-in answers the listing's queries: what SQL Server and the platform database would hold.
+    $global:DevstackSqlRows = [ordered]@{
+        "FROM sys.databases WHERE name LIKE 'pos[_]%'" = @('pos_platform', 'pos_shop_one')
+        "FROM sys.databases WHERE name = N'pos_platform'" = @('pos_platform')
+        'FROM sys.server_principals' = @('pos_shop_one_app', 'pos_demo_migrate', 'pos_lost_login_migrate')
+        'SELECT slug FROM tenants' = @('demo', 'testcustomer', 'shop-one', 'only-platform')
+    }
+    function global:docker {
+        $line = $args -join ' '
+        $global:DevstackDockerCalls.Add($line); $global:LASTEXITCODE = 0
+        foreach ($key in $global:DevstackSqlRows.Keys) { if ($line.Contains($key)) { $global:DevstackSqlRows[$key] } }
+    }
+    $secretsDir = Join-Path $work '.secrets'
+    foreach ($file in 'app\shop-one-db-login', 'worker\shop-one-db-migration-password', 'app\demo-db-login', 'app\notes.txt') {
+        $path = Join-Path $secretsDir $file
+        $null = New-Item -ItemType Directory -Path (Split-Path -Parent $path) -Force
+        Set-Content -LiteralPath $path -Value 'made-up' -Encoding ascii
+    }
+    $global:DevstackDockerCalls.Clear()
+    $global:DevstackAnswer = 'no'
+    $global:LASTEXITCODE = 0
+    $lines = @(); $code = $null
+    try { $lines = @(& $reset *>&1 | ForEach-Object { "$_" }); $code = $LASTEXITCODE } catch { $code = "threw: $($_.Exception.Message)" }
+    $listed = @($lines | Where-Object { $_ -match '^  \S+: ' })
+    $expected = @('  lost-login: logins pos_lost_login_migrate', '  only-platform: its platform rows',
+        '  shop-one: database pos_shop_one; logins pos_shop_one_app; secret files app\shop-one-db-login, worker\shop-one-db-migration-password; its platform rows')
+    $touched = $global:DevstackDockerCalls | Where-Object { $call = $_; @($changes | Where-Object { $call -like $_ }).Count -gt 0 }
+    Assert-Case 'a full reset lists exactly the customers made in the portal, and what each has, before asking' (
+        ($listed -join "`n") -ceq ($expected -join "`n")) "listed:`n$($listed -join "`n")"
+    Assert-Case '... and removes nothing without RESET' ($code -eq 1 -and -not $touched -and
+        (Test-Path -LiteralPath (Join-Path $secretsDir 'app\shop-one-db-login'))) "exit $code; docker: $($touched -join ' | ')"
+
+    $global:DevstackDockerCalls.Clear()
+    $config = Get-StackConfig
+    Remove-PortalCustomer $config 'shop-one'
+    $calls = $global:DevstackDockerCalls -join "`n"
+    Assert-Case 'removing a portal customer drops its database and two logins, deletes its platform rows and secret files' (
+        $calls.Contains('DROP DATABASE [pos_shop_one]') -and $calls.Contains('DROP LOGIN [pos_shop_one_app]') -and
+        $calls.Contains('DROP LOGIN [pos_shop_one_migrate]') -and $calls.Contains("DELETE FROM tenants WHERE id = @t") -and
+        -not (Test-Path -LiteralPath (Join-Path $secretsDir 'app\shop-one-db-login')) -and
+        -not (Test-Path -LiteralPath (Join-Path $secretsDir 'worker\shop-one-db-migration-password')) -and
+        (Test-Path -LiteralPath (Join-Path $secretsDir 'app\demo-db-login')) -and (Test-Path -LiteralPath (Join-Path $secretsDir 'app\notes.txt'))) $calls
+    foreach ($own in 'demo', 'testcustomer', 'admin', 'portal', 'Shop-One', 'a--b', 'pos_x', '') {
+        $global:DevstackDockerCalls.Clear()
+        $refused = $false; try { Remove-PortalCustomer $config $own } catch { $refused = $true }
+        Assert-Case "removing '$own' as a portal customer is refused" ($refused -and $global:DevstackDockerCalls.Count -eq 0) 'not refused'
+    }
+
+    # Only the stack's own SQL Server container: with your own server it stops, changing nothing, even after RESET.
+    $savedEnv = @(Get-Content -LiteralPath (Join-Path $work 'stack.env'))
+    Write-StackEnv (@($savedEnv | Where-Object { $_ -notlike 'SQL_MODE=*' }) + 'SQL_MODE=host')
+    $global:DevstackDockerCalls.Clear()
+    $global:DevstackAnswer = 'RESET'
+    $message = ''; try { & $reset *> $null } catch { $message = $_.Exception.Message }
+    $touched = $global:DevstackDockerCalls | Where-Object { $call = $_; @($changes | Where-Object { $call -like $_ }).Count -gt 0 }
+    Assert-Case 'with your own SQL Server, a full reset that finds portal customers stops, changing nothing' (
+        $message -like "*stack's own SQL Server container*Nothing changed.*" -and -not $touched) "message '$message'; docker: $($touched -join ' | ')"
+    Write-StackEnv $savedEnv
+
+    # Nothing made in the portal: nothing listed.
+    $global:DevstackSqlRows = @{}
+    Remove-Item -LiteralPath (Join-Path $secretsDir 'app\demo-db-login'), (Join-Path $secretsDir 'app\notes.txt')
+    $global:DevstackAnswer = 'no'
+    $lines = @(); try { $lines = @(& $reset *>&1 | ForEach-Object { "$_" }) } catch { $lines = @("threw: $($_.Exception.Message)") }
+    Assert-Case 'with no portal customers, a full reset lists none' (-not ($lines -match 'made in the portal') -and
+        ($lines -match 'Nothing changed')) ($lines -join ' | ')
+    function global:docker { $global:DevstackDockerCalls.Add(($args -join ' ')); $global:LASTEXITCODE = 0 }
 
     # --- down.ps1 stops every profile compose.yaml uses (T3-2 left the provisioner running) ---
     $global:DevstackDockerCalls.Clear()

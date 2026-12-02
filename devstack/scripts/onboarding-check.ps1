@@ -124,16 +124,8 @@ function Wait-CustomerHealth([int] $Status, [int] $Seconds = 40) {
 }
 
 function Remove-CheckCustomer {
-    $db = "pos_$slug"
-    $null = Invoke-StackSql $config ("IF DB_ID(N'$db') IS NOT NULL BEGIN ALTER DATABASE [$db] SET SINGLE_USER WITH ROLLBACK IMMEDIATE; " +
-        "DROP DATABASE [$db]; END; IF SUSER_ID(N'${db}_app') IS NOT NULL DROP LOGIN [${db}_app]; " +
-        "IF SUSER_ID(N'${db}_migrate') IS NOT NULL DROP LOGIN [${db}_migrate];")
-    $null = Invoke-StackSql $config ("DECLARE @t BIGINT = (SELECT id FROM tenants WHERE slug = N'$slug'); " +
-        "DELETE FROM provisioning_runs WHERE tenant_id = @t OR tenant_slug = N'$slug'; DELETE FROM provisioning_requests WHERE tenant_id = @t; " +
-        "DELETE FROM tenant_databases WHERE tenant_id = @t; DELETE FROM tenant_hosts WHERE tenant_id = @t; DELETE FROM tenants WHERE id = @t;") $config.PlatformDatabase
-    foreach ($file in "app\$slug-db-login", "app\$slug-db-password", "worker\$slug-db-migration-login", "worker\$slug-db-migration-password") {
-        Remove-Item -LiteralPath (Join-Path $script:SecretsDir $file) -Force -ErrorAction SilentlyContinue
-    }
+    # The same clean-up as a full reset.ps1's (_common.ps1).
+    Remove-PortalCustomer $config $slug
 }
 
 Write-Step "Onboarding check: $slug, through $portal"

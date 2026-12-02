@@ -112,7 +112,7 @@ public class PortalSecurityConfig {
                     .userInfoEndpoint(u -> u.oidcUserService(operators))
                     .successHandler((request, response, authentication) -> {
                         operators.signedIn(request, authentication);
-                        response.sendRedirect(portal.getBaseUrl() + "/");
+                        response.sendRedirect(portal.getBaseUrl() + afterSignIn(request));
                     })
                     .failureHandler((request, response, exception) -> {
                         operators.signInFailed(exception);
@@ -131,7 +131,11 @@ public class PortalSecurityConfig {
         return http.build();
     }
 
-    /** PKCE on every sign-in (the backend is a confidential client too); ?fresh=true asks Entra for the credentials again. */
+    /**
+     * PKCE on every sign-in (the backend is a confidential client too); ?fresh=true asks Entra for the credentials again.
+     * T3 follow-up: a sign-in that starts with ?returnTo= keeps it in the session for {@link #afterSignIn}: the path
+     * when the portal may return to it, else the customer list (a start without one leaves none).
+     */
     private static OAuth2AuthorizationRequestResolver resolver(ClientRegistrationRepository registrations) {
         var plain = new DefaultOAuth2AuthorizationRequestResolver(registrations, AUTHORIZATION_BASE);
         plain.setAuthorizationRequestCustomizer(OAuth2AuthorizationRequestCustomizers.withPkce());
@@ -141,14 +145,42 @@ public class PortalSecurityConfig {
         return new OAuth2AuthorizationRequestResolver() {
             @Override
             public OAuth2AuthorizationRequest resolve(HttpServletRequest request) {
-                return (request.getParameter("fresh") != null ? fresh : plain).resolve(request);
+                return keepReturnPath(request, (request.getParameter("fresh") != null ? fresh : plain).resolve(request));
             }
 
             @Override
             public OAuth2AuthorizationRequest resolve(HttpServletRequest request, String registrationId) {
-                return (request.getParameter("fresh") != null ? fresh : plain).resolve(request, registrationId);
+                return keepReturnPath(request,
+                        (request.getParameter("fresh") != null ? fresh : plain).resolve(request, registrationId));
             }
         };
+    }
+
+    private static OAuth2AuthorizationRequest keepReturnPath(HttpServletRequest request, OAuth2AuthorizationRequest started) {
+        if (started != null) {
+            var asked = request.getParameter(PortalReturnPath.PARAMETER);
+            if (asked == null) {
+                var session = request.getSession(false);
+                if (session != null) {
+                    session.removeAttribute(PortalReturnPath.SESSION_ATTRIBUTE);
+                }
+            } else {
+                request.getSession().setAttribute(PortalReturnPath.SESSION_ATTRIBUTE,
+                        PortalReturnPath.accept(asked).orElse(PortalReturnPath.FALLBACK));
+            }
+        }
+        return started;
+    }
+
+    /** Where a sign-in lands: the page the sign-in started with (checked again), the customer list, or / as before. */
+    private static String afterSignIn(HttpServletRequest request) {
+        var session = request.getSession(false);
+        var kept = session == null ? null : session.getAttribute(PortalReturnPath.SESSION_ATTRIBUTE);
+        if (kept == null) {
+            return "/";
+        }
+        session.removeAttribute(PortalReturnPath.SESSION_ATTRIBUTE);
+        return PortalReturnPath.accept(kept.toString()).orElse(PortalReturnPath.FALLBACK);
     }
 
     /** Only the portal's own origin: customer sites share the site (pos.localhost) and must not read portal answers. */

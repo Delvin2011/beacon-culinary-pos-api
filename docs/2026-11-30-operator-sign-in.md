@@ -52,9 +52,10 @@ Browser                             Backend (the portal's security chain)       
   requests the filter marked as the portal's. The customer chain never sees them, and the portal chain never reads a
   customer's token: a customer's token at the portal is just "not signed in" (401).
 - Caddy needs no change: its `*.pos.localhost` site routes `admin.pos.localhost` like every customer address.
-- **Reserved names:** no customer can be called `admin`, `api`, `www`, `portal` or `platform` (`CustomerNames.RESERVED`;
-  `TenantRegisterCommand` and the platform database refuse them, `CK_tenants_slug_not_reserved`, platform `V5`), so
-  no customer's address can be the portal's.
+- **Reserved names:** no customer can have a name in `CustomerNames.RESERVED` (the one list; `admin` among them), so
+  no customer's address can be the portal's. The platform database refuses the same names
+  (`CK_tenants_slug_not_reserved`, platform V5 and V6; `PlatformMigrationIntegrationTests` tries each), and the stack's
+  scripts keep them in their own list (`_common.ps1`; `devstack.tests.ps1` checks it has every one).
 
 ## 3. The Entra setup it expects
 
@@ -118,6 +119,12 @@ value. The Entra endpoints are worked out from the tenant id (no metadata downlo
   at Entra within 10 minutes (the ID token's `auth_time`); otherwise 401
   `{"error":"Sign in again to do this.","code":"RECENT_SIGN_IN_REQUIRED","details":{"signInUrl":"/api/portal/oauth2/authorization/entra?fresh=true"}}`.
   `?fresh=true` sends `prompt=login`, so Entra asks for the credentials (and MFA, per its policy) again.
+- **Back to the same page:** when the refused request came from one of the portal's pages (its `Referer` is at the
+  portal's own address), `signInUrl` also carries that page, `&returnTo=%2Fportal%2Fcustomers%2Fabc`, and after the
+  sign-in the operator lands back there. Only a relative path starting with `/portal/` and holding nothing but letters,
+  digits, `-`, `_` and single slashes is accepted (no scheme, host, `//`, backslash, dot segment, `%` or query);
+  anything else lands on the customer list, `/portal` (`PortalReturnPath`, checked when the sign-in starts and again
+  when it ends). A sign-in without `returnTo` lands on `/` as before.
 - **Restarts and replicas:** a backend restart signs every operator out. In Azure the backend must run as one
   replica, or with sticky sessions, until sessions are stored elsewhere (T1-0b).
 
@@ -144,9 +151,9 @@ assignments are the list of operators. Keeping rows for a set time is a later de
 
 | Request | Answer |
 |---|---|
-| `GET /api/portal/oauth2/authorization/entra[?fresh=true]` | 302 to Entra (the sign-in starts) |
-| `GET /api/portal/login/oauth2/code/entra` | Entra's return: 302 to `/`, or to the frontend's `/portal/not-authorised` |
-| `GET /api/portal/me` | `{name, email}`; sets `XSRF-TOKEN` |
+| `GET /api/portal/oauth2/authorization/entra[?fresh=true][&returnTo=/portal/…]` | 302 to Entra (the sign-in starts) |
+| `GET /api/portal/login/oauth2/code/entra` | Entra's return: 302 to `/` (or to the `returnTo` page, else `/portal`: section 5), or to the frontend's `/portal/not-authorised` |
+| `GET /api/portal/me` | `{name, email, baseDomain}`; sets `XSRF-TOKEN`. `baseDomain` is `app.customers.base-domain` (`pos.localhost`; in Azure `pos.optimumscs.com`), where new customers' addresses go, for the portal's address preview |
 | `GET /api/portal/audit` | The audit page (section 6) |
 | `POST /api/portal/logout` | Ends the session; 302 to Entra's sign-out, then `/portal/sign-in` |
 | `/api/portal/customers…` | T3-2's customer management: `docs/2026-12-01-customer-management.md`, section 1 |
