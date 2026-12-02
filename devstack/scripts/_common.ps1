@@ -393,11 +393,7 @@ function Remove-StackDatabase($Config, [string] $Name) {
     it uses: never sa, the platform's login, or a current customer's login from stack.env. Reads only.
 #>
 function Get-RetiredStackDatabases($Config) {
-    $keep = @('sa', $script:PlatformLogin)
-    foreach ($name in Get-ManagedCustomers) {
-        $secrets = Get-CustomerSecretValues $Config $name
-        $keep += $secrets.Login, $secrets.MigrationLogin
-    }
+    $keep = Get-KeptLogins $Config
     foreach ($name in $script:RetiredCustomers) {
         if (-not (Test-StackDatabase $Config $name)) { continue }
         $logins = @(Invoke-StackSql $Config ("SELECT sp.name FROM sys.database_principals dp JOIN sys.server_principals sp " +
@@ -412,6 +408,99 @@ function Remove-RetiredStackDatabase($Config, $Retired) {
     Remove-StackDatabase $Config $Retired.Name
     foreach ($login in $Retired.Logins) {
         $null = Invoke-StackSql $Config "IF SUSER_ID(N'$login') IS NOT NULL DROP LOGIN [$login]"
+    }
+}
+
+<# The logins nothing here ever drops: sa, the platform's, the provisioner's, and the stack customers' (stack.env). #>
+function Get-KeptLogins($Config) {
+    $keep = @('sa', $script:PlatformLogin, $script:ProvisionerLogin)
+    foreach ($name in Get-ManagedCustomers) {
+        $secrets = Get-CustomerSecretValues $Config $name
+        $keep += $secrets.Login, $secrets.MigrationLogin
+    }
+    return $keep
+}
+
+<#
+    T3 follow-up: the customers made in the portal (by the provisioning worker), i.e. every customer on the stack that
+    isn't one of its own (Get-ManagedCustomers), with what each still has, by the worker's names: its database
+    pos_<slug> (hyphens as _), its logins pos_<slug>_app and pos_<slug>_migrate, its secret files (app\<slug>-db-login,
+    -db-password; worker\<slug>-db-migration-login, -db-migration-password; only their names, never opened) and its
+    platform rows. Found from any of those, so a half-made or half-removed customer is found too. Reads only.
+#>
+function Get-PortalCustomers($Config) {
+    $own = @(Get-ManagedCustomers)
+    $keep = Get-KeptLogins $Config
+    $slugs = [System.Collections.Generic.SortedSet[string]]::new([StringComparer]::Ordinal)
+    $databases = @((Invoke-StackSql $Config "SELECT name FROM sys.databases WHERE name LIKE 'pos[_]%'") | ForEach-Object { $_.Trim() })
+    $logins = @((Invoke-StackSql $Config ("SELECT name FROM sys.server_principals WHERE type = 'S' AND " +
+        "(name LIKE 'pos[_]%[_]app' OR name LIKE 'pos[_]%[_]migrate')")) | ForEach-Object { $_.Trim() } | Where-Object { $keep -notcontains $_ })
+    $tenants = @()
+    if ($databases -contains $Config.PlatformDatabase) {
+        $tenants = @((Invoke-StackSql $Config 'SELECT slug FROM tenants' $Config.PlatformDatabase) | ForEach-Object { $_.Trim() })
+    }
+    foreach ($name in $databases) { if ($name -ne $Config.PlatformDatabase) { $null = $slugs.Add($name.Substring(4).Replace('_', '-')) } }
+    foreach ($login in $logins) { $null = $slugs.Add(($login -creplace '^pos_|_(app|migrate)$', '').Replace('_', '-')) }
+    foreach ($slug in $tenants) { $null = $slugs.Add($slug) }
+    foreach ($folder in 'app', 'worker') {
+        $dir = Join-Path $script:SecretsDir $folder
+        if (-not (Test-Path -LiteralPath $dir)) { continue }
+        foreach ($file in Get-ChildItem -LiteralPath $dir -File) {
+            if ($file.Name -cmatch '^(.+)-db-(login|password|migration-login|migration-password)$') { $null = $slugs.Add($Matches[1]) }
+        }
+    }
+
+    foreach ($slug in $slugs) {
+        if (-not (Test-PortalSlug $slug) -or $own -contains $slug) { continue }
+        $names = Get-PortalCustomerNames $slug
+        $found = [pscustomobject]@{
+            Slug        = $slug
+            Database    = $(if ($databases -contains $names.Database) { $names.Database } else { $null })
+            Logins      = @($names.Logins | Where-Object { $logins -contains $_ })
+            SecretFiles = @($names.SecretFiles | Where-Object { Test-Path -LiteralPath (Join-Path $script:SecretsDir $_) })
+            PlatformRow = $tenants -contains $slug
+        }
+        if ($found.Database -or $found.Logins.Count -or $found.SecretFiles.Count -or $found.PlatformRow) { $found }
+    }
+}
+
+<# A slug the portal can make (PortalCustomers' rule: 3-40 lower-case letters, digits and single hyphens), not reserved. #>
+function Test-PortalSlug([string] $Slug) {
+    return ($Slug -cmatch '^[a-z0-9][a-z0-9-]{1,38}[a-z0-9]$' -and -not $Slug.Contains('--') -and $script:ReservedNames -notcontains $Slug)
+}
+
+<# The worker's names for a portal customer's database, logins and secret files (ProvisioningWorker). #>
+function Get-PortalCustomerNames([string] $Slug) {
+    $database = 'pos_' + $Slug.Replace('-', '_')
+    return [pscustomobject]@{
+        Database    = $database
+        Logins      = @("${database}_app", "${database}_migrate")
+        SecretFiles = @("app\$Slug-db-login", "app\$Slug-db-password", "worker\$Slug-db-migration-login", "worker\$Slug-db-migration-password")
+    }
+}
+
+<#
+    T3 follow-up: removes a customer made in the portal: its database, its two logins (never one of Get-KeptLogins), its
+    secret files and its platform rows (the operators' audit rows stay: they are the audit log). Each only if there;
+    never one of the stack's own customers. Used by a full reset.ps1 and by onboarding-check.ps1's clean-up.
+#>
+function Remove-PortalCustomer($Config, [string] $Slug) {
+    if (-not (Test-PortalSlug $Slug)) { throw "'$Slug' isn't a name the portal makes." }
+    if ((Get-ManagedCustomers) -contains $Slug) { throw "$Slug is one of the stack's own customers; reset.ps1 -Customer $Slug resets it." }
+    $names = Get-PortalCustomerNames $Slug
+    $keep = Get-KeptLogins $Config
+    $db = $names.Database
+    $sql = "IF DB_ID(N'$db') IS NOT NULL BEGIN ALTER DATABASE [$db] SET SINGLE_USER WITH ROLLBACK IMMEDIATE; DROP DATABASE [$db]; END;"
+    foreach ($login in $names.Logins | Where-Object { $keep -notcontains $_ }) { $sql += " IF SUSER_ID(N'$login') IS NOT NULL DROP LOGIN [$login];" }
+    $null = Invoke-StackSql $Config $sql
+    $platform = $Config.PlatformDatabase
+    if ((Invoke-StackSql $Config "SELECT name FROM sys.databases WHERE name = N'$platform'").Count -gt 0) {
+        $null = Invoke-StackSql $Config ("DECLARE @t BIGINT = (SELECT id FROM tenants WHERE slug = N'$Slug'); " +
+            "DELETE FROM provisioning_runs WHERE tenant_id = @t OR tenant_slug = N'$Slug'; DELETE FROM provisioning_requests WHERE tenant_id = @t; " +
+            "DELETE FROM tenant_databases WHERE tenant_id = @t; DELETE FROM tenant_hosts WHERE tenant_id = @t; DELETE FROM tenants WHERE id = @t;") $platform
+    }
+    foreach ($file in $names.SecretFiles) {
+        Remove-Item -LiteralPath (Join-Path $script:SecretsDir $file) -Force -ErrorAction SilentlyContinue
     }
 }
 

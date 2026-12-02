@@ -58,9 +58,12 @@ class DevstackScriptsTest {
     private static Result run(List<String> arguments) throws Exception {
         var command = new ArrayList<>(List.of("powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass"));
         command.addAll(arguments);
+        // To a file, not a pipe: output past the pipe's buffer, unread until the end, would block the script.
+        var log = Files.createTempFile("devstack-scripts", ".log");
+        log.toFile().deleteOnExit();
         Process process;
         try {
-            process = new ProcessBuilder(command).redirectErrorStream(true).start();
+            process = new ProcessBuilder(command).redirectErrorStream(true).redirectOutput(log.toFile()).start();
         } catch (IOException notInstalled) {
             Assumptions.abort("powershell.exe isn't available");
             throw notInstalled;
@@ -69,7 +72,7 @@ class DevstackScriptsTest {
         if (!finished) {
             process.destroyForcibly();
         }
-        var output = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+        var output = new String(Files.readAllBytes(log), StandardCharsets.UTF_8);
         assertThat(finished).as("finished within 2 minutes").isTrue();
         return new Result(process.exitValue(), output);
     }

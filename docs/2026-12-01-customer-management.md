@@ -133,7 +133,9 @@ couldn't be read.
 With `PORTAL_ENABLED=true` (T3-1), `up.ps1` also makes the provisioner login `pos_provisioner` (dbcreator and
 securityadmin; its password `PROVISIONER_DB_PASSWORD` in `devstack/stack.env`, a password of its own) and starts the
 `provisioner` container beside the backend. Customers made in the portal are at `https://<slug>.pos.localhost`;
-`status.ps1` shows the queue and the worker. demo and testcustomer are still made by `up.ps1` as before.
+`status.ps1` shows the queue and the worker. demo and testcustomer are still made by `up.ps1` as before. A full
+`reset.ps1` removes every customer made in the portal (its database, its two logins, its secret files in both folders
+and its platform rows), listing them before you type `RESET`, so the same slug can be created again afterwards.
 
 **Proving a full onboarding** (manual: it needs your Entra sign-in):
 
