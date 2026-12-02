@@ -191,6 +191,27 @@ class PortalSignInIntegrationTests {
         assertThat(start(new MockHttpSession(), "")).doesNotContainKey("prompt");
     }
 
+    /** T3 follow-up: a fresh sign-in lands back on the portal page it was asked from; anything else on the customer list. */
+    @Test
+    void aFreshSignIn_returnsToThePortalPage_andAnyOtherAddressLandsOnTheCustomerList() throws Exception {
+        assertThat(landing("/portal/customers/abc-shop")).isEqualTo("https://" + PORTAL + "/portal/customers/abc-shop");
+        for (var refused : List.of("https://evil.example/portal/customers/abc", "//evil.example", "/\\evil", "/other/page",
+                "/portal/../evil", "/portal//evil.example", "/portal/x?next=//evil", "")) {
+            assertThat(landing(refused)).as(refused).isEqualTo("https://" + PORTAL + "/portal");
+        }
+    }
+
+    /** A fresh sign-in started with this returnTo (sent as a browser sends it), and where its end redirects. */
+    private String landing(String returnTo) throws Exception {
+        var session = new MockHttpSession();
+        var start = mvc.perform(portal(get("/portal/oauth2/authorization/entra")).session(session)
+                .param("fresh", "true").param("returnTo", returnTo)).andExpect(status().isFound()).andReturn();
+        var authorize = query(start.getResponse().getRedirectedUrl());
+        ENTRA.nextSignIn(operator(), authorize.get("nonce"), ENTRA.issuer());
+        return mvc.perform(portal(get("/portal/login/oauth2/code/entra")).session(session)
+                .param("code", CODE).param("state", authorize.get("state"))).andReturn().getResponse().getRedirectedUrl();
+    }
+
     @Test
     void aCustomerToken_atThePortal_is401() throws Exception {
         var token = AuthTestHelper.loginAsCashier(mvc);
