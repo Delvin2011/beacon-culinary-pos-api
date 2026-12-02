@@ -52,9 +52,10 @@ Browser                             Backend (the portal's security chain)       
   requests the filter marked as the portal's. The customer chain never sees them, and the portal chain never reads a
   customer's token: a customer's token at the portal is just "not signed in" (401).
 - Caddy needs no change: its `*.pos.localhost` site routes `admin.pos.localhost` like every customer address.
-- **Reserved names:** no customer can be called `admin`, `api`, `www`, `portal` or `platform` (`CustomerNames.RESERVED`;
-  `TenantRegisterCommand` and the platform database refuse them, `CK_tenants_slug_not_reserved`, platform `V5`), so
-  no customer's address can be the portal's.
+- **Reserved names:** no customer can have a name in `CustomerNames.RESERVED` (the one list; `admin` among them), so
+  no customer's address can be the portal's. The platform database refuses the same names
+  (`CK_tenants_slug_not_reserved`, platform V5 and V6; `PlatformMigrationIntegrationTests` tries each), and the stack's
+  scripts keep them in their own list (`_common.ps1`; `devstack.tests.ps1` checks it has every one).
 
 ## 3. The Entra setup it expects
 

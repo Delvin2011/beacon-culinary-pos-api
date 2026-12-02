@@ -53,6 +53,14 @@ try {
         Assert-Case "name refused: '$bad'" $refused 'accepted'
     }
 
+    # --- every name the backend reserves (CustomerNames.RESERVED, the one source) is in the scripts' list too ---
+    $namesJava = Join-Path (Split-Path -Parent $source) 'src\main\java\com\optimumscs\pos\tenancy\CustomerNames.java'
+    $declared = [regex]::Match((Get-Content -Raw -LiteralPath $namesJava), 'RESERVED\s*=\s*Set\.of\(([^)]*)\)').Groups[1].Value
+    $backendNames = @([regex]::Matches($declared, '"([a-z0-9-]+)"') | ForEach-Object { $_.Groups[1].Value })
+    $absent = @($backendNames | Where-Object { $ReservedNames -notcontains $_ })
+    Assert-Case 'the scripts reserve every name CustomerNames.RESERVED does' ($backendNames.Count -ge 19 -and $absent.Count -eq 0) `
+        "read $($backendNames.Count) name(s); missing: $($absent -join ', ')"
+
     $config = Get-StackConfig
     Assert-Case 'defaults' ($config.SqlMode -eq 'container' -and
         $config.SqlUser -eq 'sa' -and $config.SqlHostPort -eq 14333 -and $config.HttpsPort -eq 443 -and

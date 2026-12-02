@@ -37,9 +37,10 @@ the operator's own words for a suspend or an archive (`detail`). Refusals answer
 the `pos-platform-register` lock, and a `provisioning_runs` row naming the operator. The instance that made the change
 refreshes its customer directory at once; every other instance within `app.tenancy.directory-cache-ttl` (30 s).
 
-**Reserved names** (`CustomerNames.RESERVED`, platform V6's `CK_tenants_slug_not_reserved`, the stack's scripts): admin,
-api, www, portal, platform, app, auth, login, sso, status, mail, static, cdn, assets, help, support, docs, billing,
-internal. A slug with `--` is refused too: `<slug>-db-password` must be a valid secret name.
+**Reserved names:** the list is `CustomerNames.RESERVED`, the one source. The platform database refuses the same names
+(`CK_tenants_slug_not_reserved`, platform V5 and V6; `PlatformMigrationIntegrationTests` tries each), and the stack's
+scripts keep them in their own list (`_common.ps1`; `devstack.tests.ps1` checks it has every one). A slug with `--` is
+refused too: `<slug>-db-password` must be a valid secret name.
 
 **The first admin's link** is made through the customer's own pool (its app login) with T0-6a's code (`FirstAdmins`):
 only the token's hash is stored in the customer's database; the link is in the response only, never in a log line, an
