@@ -62,6 +62,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
         "app.portal.entra.tenant-id=" + MockEntra.TENANT,
         "app.portal.entra.client-id=" + MockEntra.CLIENT_ID,
         "SECRET_PORTAL_ENTRA_CLIENT_SECRET=" + PortalSignInIntegrationTests.CLIENT_SECRET,
+        // Written as an operator might; /portal/me answers it normalised, as customers' addresses use it.
+        "app.customers.base-domain=POS.Example.Test",
         // As on the stack and in Azure: the gateway removes /api, so the API's addresses carry it and the pages don't.
         "cookie.path-prefix=/api"})
 @AutoConfigureMockMvc
@@ -122,7 +124,8 @@ class PortalSignInIntegrationTests {
 
         var me = mvc.perform(portal(get("/portal/me")).session(signIn.session())).andExpect(status().isOk())
                 .andExpect(jsonPath("$.name").value("Ann Operator"))
-                .andExpect(jsonPath("$.email").value("ann@optimumscs.com")).andReturn();
+                .andExpect(jsonPath("$.email").value("ann@optimumscs.com"))
+                .andExpect(jsonPath("$.baseDomain").value("pos.example.test")).andReturn();
         assertThat(me.getResponse().getCookie("XSRF-TOKEN")).as("the frontend's CSRF cookie").isNotNull();
 
         assertThat(rows()).singleElement().satisfies(row -> {

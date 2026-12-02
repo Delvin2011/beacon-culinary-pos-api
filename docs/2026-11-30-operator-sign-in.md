@@ -147,7 +147,7 @@ assignments are the list of operators. Keeping rows for a set time is a later de
 |---|---|
 | `GET /api/portal/oauth2/authorization/entra[?fresh=true]` | 302 to Entra (the sign-in starts) |
 | `GET /api/portal/login/oauth2/code/entra` | Entra's return: 302 to `/`, or to the frontend's `/portal/not-authorised` |
-| `GET /api/portal/me` | `{name, email}`; sets `XSRF-TOKEN` |
+| `GET /api/portal/me` | `{name, email, baseDomain}`; sets `XSRF-TOKEN`. `baseDomain` is `app.customers.base-domain` (`pos.localhost`; in Azure `pos.optimumscs.com`), where new customers' addresses go, for the portal's address preview |
 | `GET /api/portal/audit` | The audit page (section 6) |
 | `POST /api/portal/logout` | Ends the session; 302 to Entra's sign-out, then `/portal/sign-in` |
 | `/api/portal/customers…` | T3-2's customer management: `docs/2026-12-01-customer-management.md`, section 1 |
